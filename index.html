@@ -212,66 +212,96 @@ const FONT='800 56px Nunito,system-ui,"Noto Sans",sans-serif',SH=84;
 const COLORS=['#ff5c86','#ff8fa3','#ffd9cf','#ff7061','#ffb199'];
 let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 
-let sprites=[],words=[],W,H,D,S,CX,CY;
+let sprites=[],words=[],strips=[],W,H,D,S,CX,CY;
+const SIZE=.125,ROW=.092,STEP=.04; // высота строки, шаг рядов, ширина полоски слова
 
 function makeSprites(){
   g.font=FONT;
   sprites=PHRASES.map(([t],i)=>{
-    const w=Math.ceil(g.measureText(t).width)+12,c=document.createElement('canvas');
+    const w=Math.ceil(g.measureText(t).width)+6,c=document.createElement('canvas');
     c.width=w;c.height=SH;
     const x=c.getContext('2d');
     x.font=FONT;x.fillStyle=COLORS[i%COLORS.length];x.textAlign='center';x.textBaseline='middle';
     x.fillText(t,w/2,SH/2+2);
-    return {c,w,r:w/SH};
+    return {c,w,len:w/SH*SIZE};
   });
 }
 
-// Поверхность сердца: (x²+9/4·z²+y²−1)³ − x²y³ − 9/80·z²y³ = 0, y смотрит вверх
-const F=(x,y,z)=>{const a=x*x+2.25*z*z+y*y-1;return a*a*a-x*x*y*y*y-.1125*z*z*y*y*y};
-function surface(){
-  const u=2*rnd()-1,a=2*Math.PI*rnd(),q=Math.sqrt(1-u*u),d=[q*Math.cos(a),u,q*Math.sin(a)];
-  let lo=0,hi=1.6;
-  for(let i=0;i<22;i++){const m=(lo+hi)/2;F(d[0]*m,d[1]*m,d[2]*m)<0?lo=m:hi=m}
-  const [x,y,z]=d.map(v=>v*lo),e=1e-3;
-  let n=[F(x+e,y,z)-F(x-e,y,z),F(x,y+e,z)-F(x,y-e,z),F(x,y,z+e)-F(x,y,z-e)];
-  const l=Math.hypot(...n);
-  if(l<1e-7)return null;
-  n=n.map(v=>v/l);
-  // «верх» слова — проекция вертикали на касательную плоскость
-  let up=[-n[0]*n[1],1-n[1]*n[1],-n[2]*n[1]];const ul=Math.hypot(...up);
-  if(ul<.12)return null;
-  up=up.map(v=>v/ul);
-  const r=[up[1]*n[2]-up[2]*n[1],up[2]*n[0]-up[0]*n[2],up[0]*n[1]-up[1]*n[0]];
-  return {p:[x,y,z],n,up,r};
+// Поверхность сердца: (x²+9/4·z²+y²−1)³ − x²y³ − 9/80·z²y³ = 0, вытянутая по вертикали
+const TALL=1.1;
+const F=(x,Y,z)=>{const y=Y/TALL,a=x*x+2.25*z*z+y*y-1;return a*a*a-x*x*y*y*y-.1125*z*z*y*y*y};
+function normal(x,y,z){
+  const e=1e-3,n=[F(x+e,y,z)-F(x-e,y,z),F(x,y+e,z)-F(x,y-e,z),F(x,y,z+e)-F(x,y,z-e)],l=Math.hypot(...n)||1;
+  return n.map(v=>v/l);
+}
+// Горизонтальный срез: замкнутая кривая вокруг точки (x0, 0), слева направо для зрителя
+function ring(y,x0){
+  const N=360,pts=[];let L=0,flat=[];
+  for(let i=0;i<=N;i++){
+    const a=-Math.PI/2-2*Math.PI*i/N,c=Math.cos(a),s=Math.sin(a);
+    let lo=0,hi=1.7;
+    // первая граница от центра среза
+    for(let r=.02;r<1.7;r+=.02)if(F(x0+c*r,y,s*r)>0){hi=r;lo=r-.02;break}
+    for(let k=0;k<16;k++){const m=(lo+hi)/2;F(x0+c*m,y,s*m)<0?lo=m:hi=m}
+    const p=[x0+c*lo,y,s*lo];
+    if(i)L+=Math.hypot(p[0]-pts[i-1].p[0],p[2]-pts[i-1].p[2]);
+    pts.push({p,l:L});
+    const n=normal(...p);flat.push(Math.hypot(n[0],n[2]));
+  }
+  flat.sort((a,b)=>a-b);
+  return {pts,L,steep:flat[Math.floor(N*.8)]};
+}
+function at(r,l){
+  let a=0,b=r.pts.length-1;
+  while(b-a>1){const m=(a+b)>>1;r.pts[m].l<l?a=m:b=m}
+  const A=r.pts[a],B=r.pts[b],t=(l-A.l)/((B.l-A.l)||1);
+  const p=A.p.map((v,i)=>v+(B.p[i]-v)*t),n=normal(...p);
+  const h=Math.hypot(n[0],n[2])||1,q=[n[2]/h,0,-n[0]/h];
+  return {p,n,r:q,up:[n[1]*q[2],n[2]*q[0]-n[0]*q[2],-n[1]*q[0]]};
 }
 
-// Крупные слова ложатся первыми, мелкие заполняют просветы
 function build(){
-  seed=7;words=[];let k=0;
-  const order=PHRASES.map((_,i)=>i);
-  for(let i=order.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
-  for(const [h,tries] of [[.14,1500],[.11,3500],[.08,7000],[.06,11000],[.045,16000],[.034,18000]]){
-    for(let t=0;t<tries;t++){
-      const s=surface();if(!s)continue;
-      const id=order[k%order.length],hw=h*sprites[id].r/2,hh=h*.36;
-      // на крутых боках длинные слова торчали бы из формы
-      if(hw>.52){k++;continue}
-      if(hw>.12+.42*Math.abs(s.n[2]))continue;
-      let ok=true;
-      for(const o of words){
-        const a=s.p[0]-o.p[0],b=s.p[1]-o.p[1],c=s.p[2]-o.p[2];
-        const R=hw+o.hw+.07;
-        if(a*a+b*b+c*c>R*R)continue;
-        if(s.n[0]*o.n[0]+s.n[1]*o.n[1]+s.n[2]*o.n[2]<-.2)continue;
-        const du=Math.abs(a*o.r[0]+b*o.r[1]+c*o.r[2]),dv=Math.abs(a*o.up[0]+b*o.up[1]+c*o.up[2]);
-        const eu=Math.abs(a*s.r[0]+b*s.r[1]+c*s.r[2]),ev=Math.abs(a*s.up[0]+b*s.up[1]+c*s.up[2]);
-        if((du<hw+o.hw&&dv<hh+o.hh)||(eu<hw+o.hw&&ev<hh+o.hh)){ok=false;break}
-      }
-      if(!ok)continue;
-      const f=3+rnd()*3;
-      words.push({...s,id,h,hw,hh,from:s.p.map(v=>v*f+(rnd()-.5)*3),delay:rnd()*1.3,lift:0});
-      k++;
+  seed=7;words=[];strips=[];
+  const queue=[];
+  const refill=()=>{
+    const o=PHRASES.map((_,i)=>i);
+    for(let i=o.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[o[i],o[j]]=[o[j],o[i]]}
+    queue.push(...o);
+  };
+  const fill=r=>{
+    const gap=.035,row=[];let used=0;
+    for(;;){
+      if(queue.length<40)refill();
+      const room=r.L-used-gap,k=queue.findIndex(id=>sprites[id].len<=room);
+      if(k<0)break;
+      const id=queue.splice(k,1)[0];row.push(id);used+=sprites[id].len+gap;
     }
+    if(!row.length)return;
+    const space=gap+(r.L-used)/row.length;
+    let l=rnd()*r.L; // начало ряда в случайном месте, чтобы не было шва
+    for(const id of row){
+      const s=sprites[id],n=Math.max(2,Math.round(s.len/STEP)),w={id,delay:rnd()*1.3,lift:0,strips:[]};
+      for(let i=0;i<n;i++){
+        const o=at(r,(l+(i+.5)/n*s.len)%r.L);
+        const st={...o,w,sx:s.w*i/n,sw:s.w/n,vis:0,x:0,y:0};
+        w.strips.push(st);strips.push(st);
+      }
+      w.mid=w.strips[n>>1];
+      const f=2+rnd()*3;w.off=w.mid.p.map(v=>v*f+(rnd()-.5)*3);
+      words.push(w);l+=s.len+space;
+    }
+  };
+  // ряды идут снизу вверх; выше ложбинки срез распадается на две доли
+  for(let y=-TALL+.02;y<1.5;){
+    let steep=0;
+    if(F(0,y,0)<0){const r=ring(y,0);steep=r.steep;fill(r)}
+    else{
+      let a=0,b=0;
+      for(let x=.01;x<1.4;x+=.005)if(F(x,y,0)<0){if(!a)a=x;b=x}
+      if(!a){if(y>0)break;y+=.01;continue}
+      for(const m of [(a+b)/2,-(a+b)/2]){const r=ring(y,m);steep=r.steep;fill(r)}
+    }
+    y+=ROW*Math.max(.3,steep);
   }
 }
 
@@ -279,7 +309,7 @@ function resize(){
   D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
   cv.width=W*D;cv.height=H*D;
   const cap=document.querySelector('.cap').offsetHeight+34,free=H-cap;
-  S=Math.min(W/2.85,free/2.75);CX=W/2;CY=free/2+S*.12;
+  S=Math.min(W/2.8,free/2.95);CX=W/2;CY=free/2+S*.12;
 }
 
 let released=0,yaw=-.5,pitch=.08,vy=0,drag=null,chosen=0,nextAt=0,start=0,last=0;
@@ -289,7 +319,7 @@ function choose(id,hold){
   setTimeout(()=>{[say.textContent,lang.textContent]=PHRASES[chosen];say.className=lang.className=''},230);
 }
 
-const ease=t=>1-Math.pow(1-t,4);
+const ease=t=>1-Math.pow(1-t,4),CAM=4.6;
 function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min((now-last)/1000,.05);last=now;
@@ -299,60 +329,56 @@ function frame(now){
     if(now-released>1200){
       // мягко возвращаемся к покачиванию лицом к зрителю
       yaw-=2*Math.PI*Math.round(yaw/(2*Math.PI));
-      yaw+=((calm?0:.7*Math.sin(T*.6))-yaw)*Math.min(1,dt*1.6);
+      yaw+=((calm?0:.6*Math.sin(T*.6))-yaw)*Math.min(1,dt*1.6);
     }
     vy*=Math.exp(-2.2*dt);
     pitch+=(.08-pitch)*Math.min(1,dt*.8);
   }
-  // двойной удар, как у настоящего сердца
-  const b=T%1.35,beat=calm?1:1+.055*Math.exp(-Math.pow((b-.12)/.07,2))+.035*Math.exp(-Math.pow((b-.38)/.08,2));
   const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const rot=v=>{const x=v[0]*cy+v[2]*sy,z=-v[0]*sy+v[2]*cy;return [x,v[1]*cp-z*sp,v[1]*sp+z*cp]};
-  const CAM=4.6;
+  const rot=(a,b,c)=>{const x=a*cy+c*sy,z=c*cy-a*sy;return [x,b*cp-z*sp,b*sp+z*cp]};
+  // положение камеры в координатах сердца — чтобы прятать то, что закрыто другой долей
+  const ex=-CAM*cp*sy,ey=CAM*sp,ez=CAM*cp*cy;
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
+  const k=SIZE/SH*D;
   for(const w of words){
     const e=calm?1:ease(Math.max(0,Math.min(1,(T-w.delay)/2)));
     w.lift+=((w.id===chosen?1:0)-w.lift)*Math.min(1,dt*6);
-    const k=beat*(1+.07*w.lift);
-    const p=rot(w.p.map((v,i)=>(w.from[i]+(v-w.from[i])*e)*k)),n=rot(w.n);
-    w.z=p[2];
-    const q=CAM/Math.max(.4,CAM-p[2]);
-    w.x=CX+p[0]*q*S;w.y=CY-p[1]*q*S;
-    // лицом к зрителю ли слово (с учётом перспективы)
-    w.face=(-n[0]*p[0]-n[1]*p[1]+n[2]*(CAM-p[2]))/Math.hypot(p[0],p[1],CAM-p[2]);
-    const r=rot(w.r),u=rot(w.up),m=q*S*beat*(1+.22*w.lift);
-    // производная перспективной проекции вдоль осей слова
-    const px=p[0]/(CAM-p[2]),py=p[1]/(CAM-p[2]);
-    w.a=(r[0]+px*r[2])*m;w.b=-(r[1]+py*r[2])*m;
-    w.c=-(u[0]+px*u[2])*m;w.d=(u[1]+py*u[2])*m;
-    const light=Math.max(0,-.38*n[0]+.5*n[1]+.78*n[2]);
-    w.alpha=(w.face>0?Math.min(1,.36+.8*light+.5*w.lift)*Math.min(1,w.face*8):w.h>.07?.09:0)*Math.min(1,e*1.6);
-  }
-  words.sort((p,q)=>p.z-q.z);
-  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
-  for(const w of words){
-    if(w.alpha<.02)continue;
-    const s=sprites[w.id],k=w.h/SH*D;
-    g.globalAlpha=w.alpha;
-    g.setTransform(w.a*k,w.b*k,w.c*k,w.d*k,w.x*D,w.y*D);
-    g.drawImage(s.c,-s.w/2,-SH/2);
+    const o=w.off.map(v=>v*(1-e)),z=1+.05*w.lift,img=sprites[w.id].c;
+    for(const s of w.strips){
+      const v=s.p,p=rot(v[0]*z+o[0],v[1]*z+o[1],v[2]*z+o[2]),n=rot(...s.n),dz=Math.max(.4,CAM-p[2]);
+      const face=(-n[0]*p[0]-n[1]*p[1]+n[2]*dz)/Math.hypot(p[0],p[1],dz);
+      s.vis=0;
+      if(face<.02)continue;
+      if(e===1&&v[1]>.3){
+        const dx=ex-v[0],dy=ey-v[1],dw=ez-v[2],l=Math.hypot(dx,dy,dw);let hid=false;
+        for(let t=.1;t<1.7;t+=.12)if(F(v[0]+dx/l*t,v[1]+dy/l*t,v[2]+dw/l*t)<-1e-4){hid=true;break}
+        if(hid)continue;
+      }
+      const light=Math.max(0,-.3*n[0]+.42*n[1]+.86*n[2]);
+      const alpha=Math.min(1,.3+.72*light+.5*w.lift)*Math.min(1,face*6)*Math.min(1,e*1.6);
+      if(alpha<.02)continue;
+      const m=CAM/dz*S,px=p[0]/dz,py=p[1]/dz,r=rot(...s.r),u=rot(...s.up);
+      s.vis=face;s.x=CX+p[0]*m;s.y=CY-p[1]*m;
+      g.globalAlpha=alpha;
+      // производная перспективной проекции вдоль осей полоски
+      g.setTransform((r[0]+px*r[2])*m*k,-(r[1]+py*r[2])*m*k,-(u[0]+px*u[2])*m*k,(u[1]+py*u[2])*m*k,s.x*D,s.y*D);
+      g.drawImage(img,s.sx,0,s.sw,SH,-s.sw/2-.3,-SH/2,s.sw+.6,SH);
+    }
   }
   g.globalAlpha=1;
   if(now>nextAt&&!drag&&T>3){
     // следующее слово берём из тех, что сейчас спереди
-    const front=words.filter(w=>w.face>.75&&w.h>.08&&w.id!==chosen);
+    const front=words.filter(w=>w.mid.vis>.8&&w.id!==chosen);
     if(front.length)choose(front[Math.floor(Math.random()*front.length)].id);
   }
 }
 
 function pick(x,y){
-  let best=null,bd=26;
-  for(const w of words){
-    if(w.face<.1)continue;
-    const dx=x-w.x,dy=y-w.y,det=w.a*w.d-w.b*w.c;
-    if(Math.abs(det)<1)continue;
-    const u=(dx*w.d-dy*w.c)/det,v=(dy*w.a-dx*w.b)/det;
-    const ox=Math.max(0,Math.abs(u)-w.hw)*S,oy=Math.max(0,Math.abs(v)-w.hh)*S,d=Math.hypot(ox,oy);
-    if(d<bd){bd=d;best=w}
+  let best=null,bd=28;
+  for(const s of strips){
+    if(s.vis<.1)continue;
+    const d=Math.hypot(x-s.x,y-s.y);
+    if(d<bd){bd=d;best=s.w}
   }
   if(best)choose(best.id,6000);
 }
