@@ -477,7 +477,7 @@ const spotOf=i=>{ // где букет на ленте
 function frame(now){
   requestAnimationFrame(frame);
   if(!t0)t0=last=now;
-  const real=(now-last)/1000,dt=min(real,.05),time=(now-t0)/1000;last=now;
+  const real=(now-last)/1000,dt=min(real,.05),bloom=min(real,.4),time=(now-t0)/1000;last=now;
   lag+=(min(real,.1)*1000-lag)*.05;odd++;
   const begin=performance.now();while(jobs.length&&performance.now()-begin<(target>=0?5:9))jobs.shift()();
   const step=k=>calm?1:1-exp(-dt*k),close=target>=0&&target<N,v=view3;
@@ -503,7 +503,7 @@ function frame(now){
   // где каждый букет и что из них пора перерисовать
   const main=close&&target>=0?items[target]:null;
   for(const o of items){
-    if(o.ready&&!calm&&time>.3+.16*((o.i*7)%N))o.T+=dt;
+    if(o.ready&&!calm&&time>.3+.16*((o.i*7)%N))o.T+=bloom;
     Object.assign(o,spotOf(o.i));o.alpha=o===main?1:1-away;
     o.yaw=.5*sin(o.a)+(calm?0:.3*sin(time*.55+o.i*1.7));
   }
@@ -570,12 +570,12 @@ function frame(now){
   const order=[...items].sort((a,b)=>a.z-b.z);
   rain(0);band(1);band(0); // букеты висят перед лентой
   for(const o of order)if(o.z<0)put(o);
-  if(heart)beat(dt,time);
+  if(heart)beat(dt,time,bloom);
   for(const o of order)if(o.z>=0)put(o);
   rain(.5);
 }
-function beat(dt,time){
-  const h=heart;h.T+=calm?9:dt;
+function beat(dt,time,bloom){
+  const h=heart;h.T+=calm?9:bloom;
   if(!h.held){ // отпустили — докручивается и снова покачивается лицом к зрителю
     h.yaw+=h.vy*dt;h.vy*=exp(-dt*2.2);h.rest+=dt;h.pitch+=(.08-h.pitch)*min(1,dt*.8);
     if(h.rest>1.2&&abs(h.vy)<.3){h.yaw-=2*PI*round(h.yaw/2/PI);h.yaw+=((calm?0:.6*sin(time*.6))-h.yaw)*min(1,dt*1.6)}
