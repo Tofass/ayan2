@@ -45,7 +45,7 @@ const BEHIND=130,AHEAD=34,EACH=4*6*6,loose=[];
   const kinds=['pinkTulip','redRose','pinkPeony','pinkMum','whiteRose','violetTulip'].map(k=>paint(C_[k])),nu=4,nv=6;seed=11;
   for(let q=0;q<BEHIND+AHEAD;q++){
     const [edge,body,deep]=kinds[floor(rnd()*kinds.length)],twist=.5*(rnd()-.5),cup=.2+.14*rnd(),axis=norm([rnd()-.5,rnd()-.5,rnd()-.5]);
-    const a=[(q*.7549+.05*rnd())%1,(q*.5698+.05*rnd())%1,.042+.076*pow(rnd(),1.7),.75+.6*rnd()],b=[...axis.map(x=>x*(1.3+1.3*rnd())*(rnd()<.5?-1:1)),rnd()*2*PI];
+    const a=[(q*.7549+.05*rnd())%1,(q*.5698+.05*rnd())%1,.03+.046*pow(rnd(),1.7),.75+.6*rnd()],b=[...axis.map(x=>x*(1.3+1.3*rnd())*(rnd()<.5?-1:1)),rnd()*2*PI];
     const f=(u,v)=>{const w=.43*pow(sin(PI*(.07+.85*pow(v,.85))),.8),t=twist*(v-.5);
       return [w*u,(v-.5)*(1-.1*u*u),cup*u*u-.5*cup*pow(2*v-1,2)+t*u]};
     const put=(u,v)=>{
