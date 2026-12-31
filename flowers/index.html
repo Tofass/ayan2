@@ -33,6 +33,20 @@ body::before{content:"";position:fixed;inset:-20%;background:
 h1{font:20px/1.3 "Press Start 2P",monospace;margin:0;min-height:20px}
 .hint{margin:4px 0 0;font:11px/1.6 "Press Start 2P",monospace;color:#dc9aa6}
 .cap a{pointer-events:auto;display:inline-block;margin-top:6px;padding:8px 14px;font:11px/1.6 "Press Start 2P",monospace;color:#ffb3a7}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
 :focus-visible{outline:3px solid #ffb3a7}
 </style>
 </head>
@@ -40,7 +54,7 @@ h1{font:20px/1.3 "Press Start 2P",monospace;margin:0;min-height:20px}
 <canvas id="c" tabindex="0" role="img" aria-label="Букет из красных и белых роз, розовых и белых тюльпанов и хризантем"></canvas>
 <div class="cap">
   <h1>Этот букет не завянет</h1>
-  <p class="hint">Нажми, и он соберётся снова</p>
+  <p class="hint">Приблизь: он весь из слов<br>Нажми: соберётся снова</p>
   <a href="../">Вернуться к сердцу</a>
 </div>
 <script src="../mosaic.js"></script>
@@ -48,7 +62,7 @@ h1{font:20px/1.3 "Press Start 2P",monospace;margin:0;min-height:20px}
 const cv=document.getElementById('c');
 const gl=cv.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:true});
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const {sin,cos,PI,min,max,abs,pow,sqrt,hypot,floor}=Math;
+const {sin,cos,PI,min,max,abs,pow,sqrt,hypot,floor,exp,round}=Math;
 let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),clamp=(v,a=0,b=1)=>max(a,min(b,v));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
@@ -57,162 +71,235 @@ const norm=v=>{const l=hypot(...v)||1;return v.map(x=>x/l)};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
+/* ---------- из каких слов что собрано ---------- */
+// Номер материала = номер строки. Первые 13 — цветы, у каждого свой язык.
+const WORDS=['я тебя люблю ♥','je t’aime ♥','seni seviyorum ♥','мен сені сүйемін ♥','ti amo ♥','愛してる♥','te quiero ♥',
+  'i love you ♥','사랑해♥','я тебя люблю ♥','ich liebe dich ♥','σ’ αγαπώ ♥','我爱你♥',
+  'люблю','навсегда ♥','я тебя люблю ','*'];
+const LEAF=13,RIBBON=14,PAPER=15,SPRAY=16;
+const EDGES='/\\|-_=()<>^v~LJTYr7';
+
 /* ---------- геометрия ---------- */
-const data=[];let heads=[],own=-1;
-// Затенение соседними бутонами
+const verts=[],index=[];let heads=[],own=-1,mat={id:0,gloss:.1,glow:0};
 function shade(p){
   let s=1;
   for(let j=0;j<heads.length;j++){
     if(j===own)continue;
     const h=heads[j],d=hypot(p[0]-h.c[0],p[1]-h.c[1],p[2]-h.c[2]);
-    s*=1-.3*(1-smooth(.18,.42,d));
+    s*=1-.2*(1-smooth(.16,.4,d));
   }
-  return max(.62,s);
+  return max(.7,s);
 }
 // Лоскут поверхности: f(u,v) → точка, col(u,v) → цвет; u∈[−1,1], v∈[0,1]
-function patch(nu,nv,f,col,gloss=.15){
-  const g=[];
+function patch(nu,nv,f,col){
+  const base=verts.length/12,h=own>=0&&heads[own].soft?heads[own]:null;
   for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){
     const u=i/nu*2-1,v=j/nv,p=f(u,v),e=.01;
     const a=f(u+e,v),b=f(u-e,v),c=f(u,min(1,v+e)),d=f(u,max(0,v-e));
     let n=norm(cross(a.map((x,k)=>x-b[k]),c.map((x,k)=>x-d[k])));
-    if(own>=0&&heads[own].soft){const h=heads[own],o=norm(h.d.map((x,k)=>x*.6+(p[k]-h.c[k])*1.6)),g=dot(n,o)<0?-1:1;n=norm(n.map((x,k)=>x*g*.55+o[k]*.75))}
+    // нормали слегка подтянуты к оси цветка, чтобы бутон освещался как целое
+    if(h){const o=norm(h.d.map((x,k)=>x*.6+(p[k]-h.c[k])*1.6)),g=dot(n,o)<0?-1:1;n=norm(n.map((x,k)=>x*g*.72+o[k]*.55))}
     const s=shade(p);
-    g.push([...p,...n,...col(u,v).map(x=>x*s),gloss]);
+    verts.push(...p,...n,...col(u,v).map(x=>x*s),mat.gloss,mat.glow,mat.id);
   }
   const w=nu+1;
-  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
-    const a=g[j*w+i],b=g[j*w+i+1],c=g[j*w+w+i],d=g[j*w+w+i+1];
-    data.push(...a,...b,...c,...b,...d,...c);
-  }
+  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=base+j*w+i;index.push(a,a+1,a+w,a+1,a+w+1,a+w)}
+}
+function ball(c,r,color,nu=6,nv=4){
+  patch(nu,nv,(u,v)=>{const a=u*PI,b=PI*(v-.5);return [c[0]+r*cos(a)*cos(b),c[1]+r*sin(b),c[2]+r*sin(a)*cos(b)]},()=>color);
 }
 // Система координат бутона: ось цветка — вдоль dir
 function frameOf(o,dir,spin,k){
   const y=norm(dir),x=norm(cross(abs(y[1])>.95?[0,0,1]:[0,1,0],y)),z=cross(x,y),c=cos(spin),s=sin(spin);
   return p=>{const a=(p[0]*c-p[2]*s)*k,b=p[1]*k,d=(p[0]*s+p[2]*c)*k;return [0,1,2].map(i=>o[i]+x[i]*a+y[i]*b+z[i]*d)};
 }
-const GREEN=hex('#4f7a3a'),DEEP=hex('#24431f');
+const GREEN=hex('#5d8a40'),DEEP=hex('#1f3d1c');
 
-function rose(T,edge,body,deep){
-  const N=19;
-  for(let i=0;i<N;i++){
-    const t=i/(N-1),fi=i*2.39996,w=1.25-.5*t,wob=rnd()*6,h=.46-.11*t;
-    patch(6,7,(u,v)=>{
-      const e=pow(abs(u),3),vv=v*(1-.16*e),a=fi+u*w*(.55+.45*sin(PI*min(.5,v*.9)));
-      const r=(.016+.225*pow(t,.85)*sin(vv*PI/2))*(1-.4*(1-t)*pow(vv,3))+.085*t*t*pow(vv,4)+.012*u+.008*sin(wob+u*5)*v*t;
-      const y=h*vv-.09*t*t*pow(vv,5)+.012*sin(wob+u*4)*v-.03*(1-t);
-      return T([cos(a)*r,y-.1,sin(a)*r]);
-    },(u,v)=>{
-      const c=mix(deep,body,smooth(.3,.7,v));
-      return mix(c,edge,smooth(.8,.95,v)*(.75+.2*t)).map(x=>x*(i%2?1:.86));
-    },.22);
-  }
+function rose(T,[edge,body,deep,warm]){
+  // кольца лепестков: от закрученной сердцевины к отогнутому краю
+  [[2,0],[3,.14],[3,.3],[4,.5],[5,.75],[5,1]].forEach(([n,t],ring)=>{
+    for(let k=0;k<n;k++){
+      const a0=2*PI*(k+.5*(ring%2))/n+(rnd()-.5)*.3+ring*.8,half=1.9-1.05*pow(t,.7),w=rnd()*6,L=.35+.13*t,op=.02+.5*t*(.8+.4*rnd()),tone=.9+.14*rnd();
+      const R=[.03*t],Y=[0],N=18;
+      for(let i=0;i<N;i++){
+        const v=(i+.5)/N,q=1.25*(1-smooth(0,.38,v))+op*smooth(.1,.55,v)+(-.12+1.5*t)*smooth(.66,1,v);
+        R.push(R[i]+sin(q)*L/N);Y.push(Y[i]+cos(q)*L/N);
+      }
+      const at=(A,v)=>{const x=clamp(v)*N,i=min(N-1,floor(x));return A[i]+(A[i+1]-A[i])*(x-i)},tight=.3+.7*smooth(0,.4,t);
+      patch(12+floor(8*t),16,(u,v)=>{
+        const vv=v*(1-(.06+.2*t)*pow(abs(u),2.4)),a=a0+u*half*(.5+.5*smooth(0,.6,v));
+        const q=at(R,vv)*tight*(1+(.4-.22*t)*u)+.014*t*sin(5*u+w)*pow(v,4),y=at(Y,vv)+.05*(1-t)+.012*t*sin(4*u+w)*pow(v,4);
+        return T([cos(a)*q,y-.15,sin(a)*q]);
+      },(u,v)=>{
+        const lo=.62-.3*t,c=mix(mix(deep,warm,.25+.5*(1-t)),body,smooth(lo,lo+.4,v-.1*max(0,u)));
+        const rim=max(smooth(.88,.98,v),smooth(.84,.98,-u)*smooth(.5,.8,v)),vein=pow(.5+.5*cos(u*17+sin(v*4)),6)*.07;
+        return mix(c,edge,rim*.9).map(x=>x*(1-vein)*tone*(1-.24*smooth(.35,1,u)));
+      });
+    }
+  });
   sepals(T);
 }
 function sepals(T){
+  const m=mat;mat={...m,gloss:.05};
   for(let k=0;k<5;k++){const f=k/5*2*PI;
-    patch(2,4,(u,v)=>{const r=.03+.2*v,a=f+u*.4*(1-v);return T([cos(a)*r,-.13+.1*v*v,sin(a)*r])},(u,v)=>mix(DEEP,GREEN,v));}
+    patch(2,4,(u,v)=>{const r=.03+.2*v,a=f+u*.4*(1-v);return T([cos(a)*r,-.15+.1*v*v,sin(a)*r])},(u,v)=>mix(DEEP,GREEN,v));}
+  mat=m;
 }
-function tulip(T,edge,body,base){
+function tulip(T,[pale,body,deep,base]){
   for(let k=0;k<6;k++){
-    const inner=k%2===0,f=k/6*2*PI+.1*rnd(),R=inner?.2:.225,open=.015*rnd(),h=inner?.6:.56;
-    patch(8,12,(u,v)=>{
-      const half=.98*(.45+.55*smooth(0,.35,v))*pow(max(0,1-pow(v,3.2)),.55);
-      const a=f+u*half,r=R*pow(sin(PI*(.06+.8*v)),.75)*(1-.1*u*u)+open*v*v+.012*(1-u*u)*v;
+    const inner=k%2===0,f=k/6*2*PI+.14*(rnd()-.5),R=inner?.198:.225,open=.018*rnd(),h=(inner?.6:.56)*(.96+.08*rnd()),w=rnd()*6;
+    const at=(u,v,out=0)=>{
+      const half=.98*(.45+.55*smooth(0,.35,v))*pow(max(0,1-pow(v,3.4)),.55);
+      const a=f+u*half,r=R*pow(sin(PI*(.06+.8*v)),.75)*(1-.1*u*u)+open*v*v+.01*exp(-pow(u/.12,2))*sin(PI*v)+.006*sin(5*u+w)*pow(v,5)+out;
       return T([cos(a)*r,h*v-.2,sin(a)*r]);
-    },(u,v)=>{
-      let c=mix(base,body,smooth(.02,.34,v));
-      c=mix(c,edge,.75*smooth(.45,1,abs(u))+.35*smooth(.8,1,v));
-      const vein=.5+.5*cos(u*20+sin(v*6));
-      return c.map(x=>x*(.93+.07*vein)*(inner?.9:1)*(.78+.22*smooth(0,.4,v)));
-    },.3);
+    };
+    patch(20,26,(u,v)=>at(u,v),(u,v)=>{
+      const border=.74-.32*smooth(.5,1,v)+.06*sin(15*v+w)+.04*sin(29*v+w*2),flame=1-smooth(border-.24,border+.2,abs(u));
+      let c=mix(pale,body,flame*(.5+.5*(1-smooth(.62,1,v))));
+      c=mix(c,deep,clamp(.62*exp(-pow(u/(.5-.22*v),2))*(1-smooth(.4,.98,v))+.26*flame*pow(.5+.5*cos(u*15+.6*sin(5*v+w)),3)));
+      c=mix(c,pale,.3*exp(-pow(u/.07,2))*smooth(.12,.3,v)*(1-smooth(.5,.95,v)));
+      c=mix(c,base,.85*(1-smooth(.03,.24,v)));
+      return inner?c.map(x=>x*(.95-.25*smooth(.4,.95,abs(u)))):c;
+    });
+    // капли росы
+    if(!inner)for(let i=0;i<3;i++){
+      const u=(rnd()-.5)*1.2,v=.3+.5*rnd(),c=at(u,v,.006),m=mat;
+      mat={...m,gloss:1};ball(c,.013,mix(pale,[1,1,1],.7));mat=m;
+    }
   }
 }
-function mum(T,tip,body,heart){
-  const N=95;
+function mum(T,[tip,body,heart]){
+  const N=72;
   for(let i=0;i<N;i++){
-    const t=sqrt((i+.5)/N),f=i*2.39996,L=.15+.2*t+.02*rnd(),a0=.12+t*1.55,W=.036+.018*t,bend=.95-.35*t;
-    // лепесток-лодочка, загнутый к центру
-    const pts=[[.03*t,0]];let A=a0+.35;
+    const t=sqrt((i+.5)/N),f=i*2.39996,L=.15+.2*t+.025*rnd(),W=.036+.024*t,bend=.95-.35*t;
+    const pts=[[.03*t,0]];let A=.12+t*1.55+.35;
     for(let s=1;s<=5;s++){const p=pts[s-1];pts.push([p[0]+sin(A)*L/5,p[1]+cos(A)*L/5]);A-=bend/5}
     const at=v=>{const q=min(4.999,v*5),k=floor(q),m=q-k;return [0,1].map(j=>pts[k][j]+(pts[k+1][j]-pts[k][j])*m)};
-    const c=cos(f),s=sin(f);
-    patch(2,5,(u,v)=>{
-      const [r,y]=at(v),w=u*W*pow(sin(PI*(.12+.8*v)),.7),lift=.02*u*u;
-      return T([c*r-s*w,y-.06+lift,s*r+c*w]);
+    const c=cos(f),s=sin(f),tone=.86+.2*rnd();
+    patch(4,6,(u,v)=>{
+      const [r,y]=at(v),w=u*W*pow(sin(PI*(.12+.8*v)),.7);
+      return T([c*r-s*w,y-.06+.022*u*u,s*r+c*w]);
     },(u,v)=>{
-      const k=mix(heart,body,smooth(.05,.55,t));
-      return mix(k.map(x=>x*.62),mix(k,tip,smooth(.6,1,v)),smooth(.1,.8,v)).map(x=>x*(.94+.1*abs(u)));
-    },.12);
+      const k=mix(heart,body,smooth(.05,.5,t));
+      return mix(k.map(x=>x*.42),mix(k,tip,smooth(.5,1,v)),smooth(.1,.8,v)).map(x=>x*tone*(.86+.16*u*u));
+    });
   }
   sepals(T);
 }
 
-const ROSE_R=[hex('#f2444d'),hex('#b90d26'),hex('#4a0310')],ROSE_W=[hex('#fffaf2'),hex('#fbeadd'),hex('#c58a78')];
-const TUL_P=[hex('#ffd3df'),hex('#f2608f'),hex('#fbe3c8')],TUL_W=[hex('#ffffff'),hex('#f6efe2'),hex('#b9c98c')];
-const MUM_P=[hex('#ffd9ea'),hex('#ee86b4'),hex('#c94f86')],MUM_W=[hex('#ffffff'),hex('#eadcc8'),hex('#e8d46a')];
-const RR=T=>rose(T,...ROSE_R),RW=T=>rose(T,...ROSE_W),TP=T=>tulip(T,...TUL_P),TW=T=>tulip(T,...TUL_W),MP=T=>mum(T,...MUM_P),MW=T=>mum(T,...MUM_W);
+const ROSE_R=['#ff5f5c','#bd0c26','#43020d','#74081a'].map(hex),ROSE_W=['#ffffff','#fbece0','#b97f68','#f0bda2'].map(hex);
+const TUL_P=['#ffdbe2','#f4688f','#cb2459','#f6e3b0'].map(hex),TUL_W=['#ffffff','#fdf5ea','#e2d0ac','#b7cb82'].map(hex);
+const MUM_P=['#ffe3ec','#f788ad','#cf3f74'].map(hex),MUM_W=['#ffffff','#fbf0dc','#efc23c'].map(hex);
+const RR=T=>rose(T,ROSE_R),RW=T=>rose(T,ROSE_W),TP=T=>tulip(T,TUL_P),TW=T=>tulip(T,TUL_W),MP=T=>mum(T,MUM_P),MW=T=>mum(T,MUM_W);
 
 const KNOT=[0,-.95,0];
 // x, y, z бутонов: задние ряды выше, передние ниже
 const PLACE=[
   [TW,0,1.43,-.4],[RR,-.43,1.27,-.32],[MP,.43,1.27,-.32],
-  [TP,-.83,1.0,-.12],[RR,.84,1.05,-.12],
-  [MW,-.23,.95,-.05],[TP,.22,.86,-.05],
+  [TP,-.83,1.0,-.12],[RR,.82,1.05,-.12],
+  [MW,-.22,.93,.02],[TP,.22,.86,-.05],
   [RW,-.6,.7,.14],[TW,.62,.62,.14],[RR,0,.55,.2],
   [MP,-.37,.31,.32],[TP,.36,.2,.32],[RW,0,.08,.42]];
+function tube(a,b,r,color,nu=5,nv=8,bow=0){
+  patch(nu,nv,(u,v)=>{const q=u*PI,p=[0,1,2].map(i=>a[i]+(b[i]-a[i])*v);return [p[0]+cos(q)*r+bow*sin(PI*v),p[1],p[2]+sin(q)*r]},(u,v)=>color(v));
+}
+function sprig(end,n,spread){
+  const m=mat;mat={id:LEAF,gloss:.05,glow:.1};
+  if(end[2]<0)tube(KNOT,end,.009,v=>mix(DEEP,GREEN,v),4,6);
+  const tint=[hex('#fff6e4'),hex('#fff6e4'),hex('#f7b9c8'),hex('#cfd79c')][floor(rnd()*4)];
+  for(let i=0;i<n;i++){
+    const a=rnd()*2*PI,r=spread*sqrt(rnd()),c=[end[0]+cos(a)*r,end[1]+sin(a)*r*.8+.03,end[2]+(rnd()-.5)*.1];
+    mat={id:SPRAY,gloss:.1,glow:.25};ball(c,.018+.014*rnd(),tint.map(x=>x*(1+.15*rnd())));
+  }
+  mat=m;
+}
 function build(){
   for(const [make,x,y,z] of PLACE){
     const up=make===TP||make===TW;
-    heads.push({make,c:[x,y,z],d:norm(up?[x*.35,1,.28]:[x*.4,.42,.9]),soft:!up,k:up?.94:.92});
+    heads.push({make,soft:!up,c:[x,y,z],d:norm(up?[x*.35,1,.28]:make===RR||make===RW?[x*.45,.72,.7]:[x*.4,.4,.92]),k:up?.97:make===RR||make===RW?.98:.93});
   }
-  heads.forEach((h,i)=>{own=i;h.make(frameOf(h.c,h.d,rnd()*6,h.k))});
+  heads.forEach((h,i)=>{own=i;mat={id:i,gloss:h.soft?.1:.22,glow:h.soft?.22:.42};h.make(frameOf(h.c,h.d,rnd()*6,h.k))});
   own=-1;
-  for(const h of heads)patch(5,8,(u,v)=>{
-    const a=u*PI,b=[0,1,2].map(i=>KNOT[i]+(h.c[i]-h.d[i]*.12-KNOT[i])*v);return [b[0]+cos(a)*.026,b[1],b[2]+sin(a)*.026];
-  },(u,v)=>mix(DEEP,hex('#7aa850'),.1+.75*v));
-  // листья: часть торчит между бутонами, часть видна в вырезе бумаги
-  for(let i=0;i<30;i++){
-    const low=i<7,x=low?(i/6-.5)*.7:(rnd()-.5)*1.7,y=low?.05+.4*abs(x)+.12*rnd():max(2.3*abs(x)-.75,.6+.95*rnd()*(1-.3*abs(x))),z=low?.16:-.5-.12*rnd();
+  mat={id:LEAF,gloss:.14,glow:.3};
+  for(const h of heads)tube(KNOT,h.c.map((v,i)=>v-h.d[i]*.12),.026,v=>mix(DEEP,hex('#86b25a'),.1+.75*v));
+  for(let i=0;i<34;i++){
+    const low=i<7,x=low?(i/6-.5)*.7:(rnd()-.5)*1.7,y=low?.05+.4*abs(x)+.12*rnd():max(2.3*abs(x)-.75,.6+1.05*rnd()*(1-.3*abs(x))),z=low?.16:-.5-.12*rnd();
     const e=[x,y,z],W=low?.034:.06+.035*rnd(),sd=norm(cross([x,y+.95,0],[0,0,1]));
-    patch(4,9,(u,v)=>{const q=.3+.7*v,w=u*W*pow(sin(PI*(.05+.93*v)),.8);
+    patch(8,14,(u,v)=>{const q=.3+.7*v,w=u*W*pow(sin(PI*(.05+.93*v)),.8);
       return [0,1,2].map(k=>KNOT[k]+(e[k]-KNOT[k])*q+sd[k]*w+(k===2?.05*(1-abs(u)):0))},
-      (u,v)=>mix(DEEP,hex('#7fae55'),(low?i%2*.35+.15:.2)+.55*v-.25*(1-abs(u))),.15);
+      (u,v)=>mix(DEEP,hex('#8dbd5c'),clamp((low?i%2*.35+.15:.2)+.55*v-.3*exp(-pow(u/.18,2))+.1*cos(u*14+v*9))));
   }
+  // веточки гипсофилы: над букетом и в просветах между цветами
+  for(let i=0;i<17;i++){const x=(i/16-.5)*1.9+(rnd()-.5)*.08;sprig([x,1.66-.68*x*x+.13*rnd(),-.46],9,.085)}
+  for(const [x,y,z] of [[-.2,1.2,-.05],[.22,1.17,-.05],[-.62,1.0,.0],[.6,.95,.05],[-.42,.62,.3],[.33,.56,.3],[-.2,.72,.2],[.2,.35,.42],[-.2,.02,.44]])sprig([x,y,z],7,.07);
   // бумага: спереди края сходятся углом, по бокам поднимаются выше цветов
-  const sheet=(grow,lift,skew,A,B)=>patch(120,22,(u,v)=>{
+  mat={id:PAPER,gloss:.05,glow:.12};
+  const sheet=(grow,lift,skew,A,B,ph)=>patch(190,34,(u,v)=>{
     const a=u*PI,c=cos(a),s=sin(a),k=abs(c);
     const top=s>0?-.52+lift+.49*k/(1-.677*k)+skew*c*(1-k*k):1+lift-.12*(1-k);
-    const y=-.95+(top+.95)*v,w=.13+grow+.5*(y+.95),fold=.016*sin(a*17)*v+.01*sin(a*31)*v;
+    const fold=(.017*sin(a*17+ph)+.009*sin(a*31+2*ph)+.006*sin(a*53+v*4))*v;
+    const y=-.95+(top+.95)*v,w=.13+grow+.5*(y+.95);
     return [c*(w+fold),y,s*(.13+grow+(s>0?.33:.26)*(y+.95)+fold)];
   },(u,v)=>{
-    const a=u*PI,cuff=v>.94?.32:v>.89?-.4:0,c=mix(A,B,clamp(.5+.3*v+.24*sin(a*17)*v+cuff));
-    return sin(a)<0?c.map(x=>x*(.28+.72*smooth(.55,.95,v))):c; // внутри свёртка темно
-  },.08);
-  sheet(0,0,.14,hex('#7d5c3f'),hex('#e6c69a'));
-  sheet(-.035,.075,-.1,hex('#a08468'),hex('#fbe9cf'));
-  patch(64,8,(u,v)=>{const a=u*PI,q=.13+.22*v+.03*sin(a*9)*v;return [cos(a)*q,-.95-.62*v+.03*sin(a*5)*v,sin(a)*q]},
-    (u,v)=>mix(hex('#7d5c3f'),hex('#e6c69a'),clamp(.4+.35*v+.35*sin(u*PI*9)*v)),.08);
+    const a=u*PI,cuff=v>.955?.4:v>.9?-.32*smooth(.9,.93,v):0;
+    const c=mix(A,B,clamp(.5+.28*v+.2*sin(a*17+ph)*v+.1*sin(a*31+2*ph)*v+.05*sin(a*90+v*30)+cuff));
+    return sin(a)<0?c.map(x=>x*(.22+.78*smooth(.55,.95,v))):c; // внутри свёртка темно
+  });
+  sheet(0,0,.14,hex('#7a573a'),hex('#f0d2a8'),0);
+  sheet(-.035,.075,-.1,hex('#a08468'),hex('#fff0da'),1.3);
+  patch(90,14,(u,v)=>{const a=u*PI,q=.13+.22*pow(v,.8)+(.03*sin(a*9)+.012*sin(a*19+1))*v;return [cos(a)*q,-.95-.62*v+.03*sin(a*5)*v,sin(a)*q]},
+    (u,v)=>mix(hex('#7a573a'),hex('#f0d2a8'),clamp(.36+.3*v+.35*sin(u*PI*9)*v+.12*sin(u*PI*19+1)*v-.35*(1-smooth(0,.18,v)))));
   // лента: петли с просветом и длинные хвосты
-  const L1=hex('#ff9db0'),L2=hex('#a8405c');
-  patch(32,3,(u,v)=>{const a=u*PI,q=.18+.012*sin(PI*v);return [cos(a)*q,-1.02+.14*v,sin(a)*q]},(u,v)=>mix(L2,L1,.3+.5*sin(PI*v)),.3);
+  const L1=hex('#ffafbb'),L2=hex('#a63a57');
+  mat={id:RIBBON,gloss:.32,glow:.1};
+  patch(40,4,(u,v)=>{const a=u*PI,q=.18+.012*sin(PI*v);return [cos(a)*q,-1.02+.14*v,sin(a)*q]},(u,v)=>mix(L2,L1,.3+.5*sin(PI*v)));
   for(const s of [-1,1]){
-    patch(5,30,(u,v)=>{const q=sin(PI*v),w=.045+.035*q;
+    patch(8,44,(u,v)=>{const q=sin(PI*v),w=.045+.035*q;
       return [s*(.02+.47*pow(q,.8)),-.9+.13*sin(2*PI*v)+.05*q+u*w,.3+.1*cos(PI*v)+.02*u]},
-      (u,v)=>mix(L2,L1,clamp((v<.5?1:.3)-.5*pow(1-sin(PI*v),2)-.15*abs(u))),.3);
-    patch(5,22,(u,v)=>{const w=.05+.035*v,x=s*(.03+.4*v+.05*sin(v*6));
+      (u,v)=>mix(L2,L1,clamp((v<.5?.95:.3)-.5*pow(1-sin(PI*v),2)-.12*abs(u)+.12*sin(v*26)*u+.25*smooth(.8,1,abs(u)))));
+    mat={id:RIBBON,gloss:.12,glow:.1};
+    patch(8,32,(u,v)=>{const w=.05+.035*v,x=s*(.03+.4*v+.05*sin(v*6));
       return [x+u*w,-.97-.8*v-.03*u*s+(v>.9?.09*(1-abs(u))*(v-.9)/.1:0),.32+.1*v+.05*sin(v*7)]},
-      (u,v)=>mix(L2,L1,clamp(.55+.35*sin(v*7+.6))),.05);
+      (u,v)=>mix(L2,L1,clamp(.55+.35*sin(v*7+.6)+.22*smooth(.75,1,abs(u))-.1*(1-abs(u)))));
+    mat={id:RIBBON,gloss:.32,glow:.1};
   }
-  patch(12,8,(u,v)=>{const a=u*PI,b=PI*(v-.5);return [.085*cos(a)*cos(b),-.94+.085*sin(b),.36+.06*sin(a)*cos(b)]},()=>mix(L2,L1,.8),.3);
+  ball([0,-.94,.36],.082,mix(L2,L1,.75),14,10);
 }
 build();
-const mesh=new Float32Array(data),COUNT=mesh.length/10;data.length=0;
+const mesh=new Float32Array(verts),tri=new Uint32Array(index);verts.length=index.length=0;
+
+/* ---------- буквы ---------- */
+// Иероглиф занимает две клетки: «愛0» — левая половина, «愛1» — правая
+const split=w=>[...w].flatMap(c=>/[\u3040-\u9fff\uac00-\ud7af]/.test(c)?[c+'0',c+'1']:[c]);
+const glyphs=[...new Set([...WORDS.flatMap(split),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
+const phrases=WORDS.map(w=>split(w).map(c=>codeOf.get(c)));
+const SX=3,SY=5; // проб сцены на одну букву
+function drawAtlas(){
+  // 16×16 ячеек по 64 пикселя, сама буква занимает 36×60
+  const c=document.createElement('canvas');c.width=c.height=1024;
+  const g=c.getContext('2d',{willReadFrequently:true});
+  g.fillStyle='#000';g.fillRect(0,0,1024,1024);
+  g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
+  glyphs.forEach((t,i)=>{
+    const ch=t[0],half=t.length>1?(t[1]==='0'?18:-18):0;
+    g.font=`800 ${half?62:56}px Consolas,Menlo,"DejaVu Sans Mono",ui-monospace,monospace`;
+    g.save();g.beginPath();g.rect(i%16*64+(half?14:0),floor(i/16)*64,half?36:64,64);g.clip();g.translate(i%16*64+32+half,floor(i/16)*64+33);
+    g.scale(min(1,(half?68:37)/max(1,g.measureText(ch).width)),1);g.fillText(ch==='♥'?'♥\uFE0E':ch,0,0);g.restore(); // FE0E: сердце буквой, а не эмодзи
+  });
+  // очертания знаков для контуров: по ним подбирается «/», «(», «_» вдоль края
+  const shapes=[...EDGES].map(ch=>{
+    const i=codeOf.get(ch),d=g.getImageData(i%16*64+14,floor(i/16)*64+2,36,60).data,s=new Float32Array(SX*SY);
+    for(let y=0;y<60;y++)for(let x=0;x<36;x++)s[floor(y/12)*SX+floor(x/12)]+=d[(y*36+x)*4]/255/144;
+    const m=s.reduce((a,b)=>a+b)/s.length;let l=0;for(let k=0;k<s.length;k++){s[k]-=m;l+=s[k]*s[k]}
+    l=sqrt(l)||1;return {i,s:s.map(v=>v/l)};
+  });
+  return {c,shapes};
+}
 
 /* ---------- WebGL ---------- */
 function program(vs,fs){
   const p=gl.createProgram();
-  for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+  for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,'precision highp float;'+fs]]){
     const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
     if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));
     gl.attachShader(p,o);
@@ -221,170 +308,305 @@ function program(vs,fs){
   const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n)}
   return {p,u,a:n=>gl.getAttribLocation(p,n)};
 }
-let scene,tiles,dust,meshBuf,cellBuf,dustBuf,tex,fbo,depth,cells=0;
+let scene,tiles,dust,halo,meshBuf,triBuf,cellBuf,dustBuf,quadBuf,atlasTex,glowTex,atlas,count=0,maxPoint=64;
 const DUST=60;
+function texture(){
+  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+  return t;
+}
 function setup(){
+  gl.getExtension('OES_element_index_uint');
+  maxPoint=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
   scene=program(`
-    attribute vec3 p,n;attribute vec4 c;uniform vec4 rot;uniform vec4 view;
-    varying vec3 N,C,E;varying float G,Z;
+    attribute vec3 p,n,c,m;uniform vec4 rot;uniform vec2 view;
+    varying vec3 N,C,E,M,P;
     vec3 R(vec3 v){float x=v.x*rot.x+v.z*rot.y,z=v.z*rot.x-v.x*rot.y;return vec3(x,v.y*rot.z-z*rot.w,v.y*rot.w+z*rot.z);}
     void main(){
-      vec3 q=R(p+vec3(0.,.04,0.));N=R(n);C=c.rgb;G=c.a;Z=.5+.5*clamp((q.z+1.2)/2.4,0.,1.);E=vec3(0.,0.,7.)-q;
+      vec3 q=R(p);q.y+=.01;N=R(n);C=c;M=m;P=q;E=vec3(0.,0.,7.)-q;
       float w=7.-q.z;
       gl_Position=vec4(q.x*view.x*7.,q.y*view.y*7.,(w-7.)/3.*w,w);
     }`,`
-    precision mediump float;varying vec3 N,C,E;varying float G,Z;
+    varying vec3 N,C,E,M,P;uniform float pass;
     void main(){
+      if(pass>.5){ // второй проход: номер материала и глубина в двух байтах
+        float d=clamp((P.z+1.2)/2.4,0.,.9999)*255.;
+        gl_FragColor=vec4((M.z+1.)/255.,floor(d)/255.,fract(d),1.);return;
+      }
       vec3 n=normalize(N),e=normalize(E);if(dot(n,e)<0.)n=-n;
-      vec3 l=normalize(vec3(-.45,.75,.6));
-      float d=max(0.,dot(n,l)),f=max(0.,dot(n,normalize(vec3(.7,.1,.5))));
-      float s=pow(max(0.,dot(n,normalize(l+e))),22.);
-      vec3 c=C*(vec3(.46,.4,.38)+vec3(.72,.66,.58)*d+vec3(.2,.17,.18)*f+vec3(.2,.18,.17)*max(0.,n.z))+vec3(1.,.93,.88)*s*G;
-      gl_FragColor=vec4(c,Z);
+      vec3 l=normalize(vec3(-.56,.6,.56));
+      float k=dot(n,l),d=max(0.,(k+.25)/1.25);
+      // солнце ложится косыми полосами, тонкие лепестки чуть просвечивают
+      float sun=smoothstep(-.5,.45,sin((P.x*1.5+P.y*1.15-P.z*.5)*2.3+.4)+.5);
+      float s=pow(max(0.,dot(n,normalize(l+e))),24.);
+      vec3 c=C*(vec3(.36,.33,.33)+vec3(.86,.83,.79)*d+vec3(.75,.55,.42)*max(0.,-k)*M.y+vec3(.1,.09,.09)*n.z);
+      c*=mix(vec3(.87,.79,.78),vec3(1.05,1.,.95),sun);
+      c+=vec3(1.,.95,.88)*s*M.x*(.35+.65*sun);
+      gl_FragColor=vec4(c*.66,1.); // запас по яркости, вернём при выпечке
     }`);
-  // каждая плитка мозаики — отдельная точка, цвет берёт из отрендеренной сцены
   tiles=program(`
-    attribute vec2 cell;uniform sampler2D img;uniform vec4 box;uniform vec2 grid,res;uniform vec3 ptr;uniform float size,T,time;
-    varying vec4 K;
-    float Q(vec2 g){return texture2D(img,(g+.25)/grid).a;}
+    attribute vec2 cell;attribute vec3 fg,bg;attribute float gi;
+    uniform vec4 box;uniform vec2 grid,res;uniform vec3 ptr,view;uniform float size,T,time;
+    varying vec4 F;varying vec3 B;varying vec2 A;
     float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
     void main(){
-      vec2 uv=(cell+.5)/grid;vec4 t=vec4(0.);float n=0.;
-      // в альфа-канале лежит глубина; усредняем четыре точки под плиткой
-      for(int i=0;i<2;i++)for(int j=0;j<2;j++){vec4 s=texture2D(img,(cell+.25+.5*vec2(float(i),float(j)))/grid);if(s.a>.4){t+=s;n+=1.;}}
-      t/=max(n,1.);if(n<2.)t.a=0.;
-      float near=max(max(Q(cell+vec2(1.,0.)),Q(cell-vec2(1.,0.))),max(Q(cell+vec2(0.,1.)),Q(cell-vec2(0.,1.))));
+      vec2 uv=(cell+.5)/grid;
       float a=h(cell),b=h(cell+7.3),c=h(cell+3.1);
       float e=clamp((T-uv.y*1.5-a*.7)/1.3,0.,1.);e=1.-pow(1.-e,3.);
-      if(t.a<.4||e<=.001){gl_Position=vec4(9.);gl_PointSize=1.;K=vec4(0.);return;}
+      if(e<=.001){gl_Position=vec4(9.);gl_PointSize=1.;return;}
       vec2 p=box.xy+uv*box.zw;
-      float g=(1.-e),ang=b*6.283+g*2.5;
+      float g=1.-e,ang=b*6.283+g*2.5;
       p+=vec2(cos(ang),sin(ang)*.8+.35)*g*(.5+1.3*c);
-      vec3 q=t.rgb*mix(1.,.38,smoothstep(.008,.045,near-t.a)); // тёмный контур там, где соседняя плитка ближе
-      // ограниченная палитра: яркость ступенями, цвет сочнее
-      q*=1.+.22*exp(-pow(fract(time*.13)*3.2-.9-uv.x*.7-(1.-uv.y)*.7+(a-.5)*.12,2.)*90.)*step(.001,time);
-      float l=dot(q,vec3(.35,.5,.15));q=max(vec3(0.),l+(q-l)*1.22);
-      float m=max(q.r,max(q.g,q.b))+.001,k=floor(min(m,1.)*8.+.5+(b-.5)*.2)/8.;q*=k/m;
-      // квадратики разбегаются от пальца
+      // буквы разбегаются от пальца
       vec2 d=(p-ptr.xy)*res;float far=length(d)+.001;
       p+=d/far*ptr.z*exp(-far*far/3600.)*46./res;
-      float tw=pow(max(0.,sin(time*(1.+c*1.6)+a*40.)),60.)*step(.94,b)*step(.001,time);
-      q+=tw*.55;
-      K=vec4(q,min(1.,e*3.));
-      gl_Position=vec4(p,0.,1.);gl_PointSize=size*(1.+g*1.2*c);
+      // пробегающий блик и редкие искры
+      float live=step(.001,time);
+      float sheen=.24*exp(-pow(fract(time*.12)*3.2-.9-uv.x*.7-(1.-uv.y)*.7+(a-.5)*.1,2.)*90.)*live;
+      float tw=pow(max(0.,sin(time*(1.+c*1.6)+a*40.)),60.)*step(.965,b)*live;
+      F=vec4(fg*(1.+sheen)+tw*.6,min(1.,e*3.));B=bg*(1.+sheen)+tw*.35;
+      A=vec2(mod(gi,16.),floor(gi/16.))*64.;
+      gl_Position=vec4(p*view.x+view.yz,0.,1.);gl_PointSize=size*view.x*(1.+g*1.2*c);
     }`,`
-    precision mediump float;varying vec4 K;
+    varying vec4 F;varying vec3 B;varying vec2 A;uniform sampler2D atlas;uniform float asp;
     void main(){
-      vec2 p=gl_PointCoord*2.-1.;float m=max(abs(p.x),abs(p.y));
-      if(K.a<.01)discard;
-      if(m>.86){gl_FragColor=vec4(K.rgb*.16*K.a,K.a);return;}
-      float edge=smoothstep(.52,.62,m);
-      // четыре скошенные грани и плоская площадка, как у страза
-      float side=abs(p.x)>abs(p.y)?(p.x<0.?1.13:.8):(p.y<0.?1.25:.68);
-      vec3 c=K.rgb*mix(1.,mix(1.,side,.45),edge);
-      gl_FragColor=vec4(c*K.a,K.a);
+      vec2 q=vec2((gl_PointCoord.x-.5)/asp+.5,gl_PointCoord.y);
+      float ink=texture2D(atlas,(A+vec2(14.,2.)+clamp(q,0.,1.)*vec2(36.,60.))/1024.).r;
+      if(q.x<0.||q.x>1.||F.a<.01)discard;
+      float seam=smoothstep(0.,.11,min(min(q.x,1.-q.x)*asp,min(q.y,1.-q.y)));
+      vec3 c=mix(B,F.rgb,ink)*mix(.68,1.,seam);
+      gl_FragColor=vec4(min(c,1.)*F.a,F.a);
     }`);
   dust=program(`
-    attribute vec4 s;uniform float time,size,asp,show;varying vec4 K;
+    attribute vec4 s;uniform float time,size,show;uniform vec3 view;varying vec4 K;
     void main(){
       float t=time*(.03+.04*s.z)+s.w,f=fract(t),y=1.05-f*1.45;
       float x=(s.x*2.-1.)*1.05+sin(time*.5+s.w*30.)*.05;
-      gl_Position=vec4(x,y,0.,1.);gl_PointSize=size*(.8+1.1*s.y);
+      gl_Position=vec4(vec2(x,y)*view.x+view.yz,0.,1.);gl_PointSize=size*(.8+1.*s.y)*view.x;
       vec3 c=s.z<.45?vec3(.95,.48,.58):s.z<.7?vec3(.98,.86,.8):vec3(.85,.14,.2);
-      K=vec4(c*(.7+.3*sin(time*2.+s.w*50.)),show*(.75+.25*s.y)*smoothstep(0.,.08,f)*smoothstep(1.,.85,f));
+      K=vec4(c*(.7+.3*sin(time*2.+s.w*50.)),show*(.7+.3*s.y)*smoothstep(0.,.08,f)*smoothstep(1.,.85,f));
     }`,`
-    precision mediump float;varying vec4 K;
-    void main(){vec2 p=gl_PointCoord*2.-1.;if(max(abs(p.x),abs(p.y))>.93)discard;gl_FragColor=vec4(K.rgb*K.a,K.a);}`);
+    varying vec4 K;uniform sampler2D atlas;uniform vec2 heart;
+    void main(){float a=texture2D(atlas,(heart+vec2(8.)+gl_PointCoord*48.)/1024.).r*K.a;gl_FragColor=vec4(K.rgb*a,a);}`);
+  halo=program(`
+    attribute vec2 q;uniform vec4 box;uniform vec3 view;varying vec2 U;
+    void main(){U=q;gl_Position=vec4((box.xy+q*box.zw)*view.x+view.yz,0.,1.);}`,`
+    varying vec2 U;uniform sampler2D img;uniform float show;
+    void main(){vec2 e=smoothstep(0.,.08,U)*smoothstep(0.,.08,1.-U);gl_FragColor=vec4(texture2D(img,U).rgb*show*e.x*e.y,0.);}`);
   meshBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,meshBuf);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.STATIC_DRAW);
-  cellBuf=gl.createBuffer();dustBuf=gl.createBuffer();
+  triBuf=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,triBuf);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,tri,gl.STATIC_DRAW);
+  cellBuf=gl.createBuffer();dustBuf=gl.createBuffer();quadBuf=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,dustBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(DUST*4).map(()=>rnd()),gl.STATIC_DRAW);
-  tex=gl.createTexture();fbo=gl.createFramebuffer();depth=gl.createRenderbuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
+  atlas=drawAtlas();atlasTex=texture();
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas.c);
+  gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  glowTex=texture();
   resize();
 }
-let dirty=true,W,H,D,cell,cols,rows,cx,cyy,unit;
-function resize(){
-  D=min(devicePixelRatio||1,3);W=innerWidth;H=innerHeight;
-  cv.width=W*D;cv.height=H*D;
-  const free=H-document.querySelector('.cap').offsetHeight-26;
-  unit=min(W/2.5,free/3.75);            // пикселей на единицу сцены
-  cell=max(3,Math.round(unit*3.6/150*D))/D; // около 150 плиток в высоту, целое число пикселей
-  cols=Math.ceil(2.7*unit/cell);rows=Math.ceil(3.85*unit/cell);
-  cx=W/2;cyy=free/2+4;
-  const a=new Float32Array(cols*rows*2);let k=0;
-  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){a[k++]=x;a[k++]=y}
-  cells=cols*rows;dirty=true;
-  gl.bindBuffer(gl.ARRAY_BUFFER,cellBuf);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);
-  gl.bindTexture(gl.TEXTURE_2D,tex);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,cols*2,rows*2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
-  gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,cols*2,rows*2);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
-  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
-}
 function attrs(pr,buf,stride,list){
-  for(let i=0;i<4;i++)gl.disableVertexAttribArray(i);
+  for(let i=0;i<5;i++)gl.disableVertexAttribArray(i);
   gl.bindBuffer(gl.ARRAY_BUFFER,buf);
-  for(const [n,size,off] of list){const l=pr.a(n);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,gl.FLOAT,false,stride*4,off*4)}
+  for(const [n,size,off] of list){const l=pr.a(n);if(l<0)continue;gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,gl.FLOAT,false,stride*4,off*4)}
+}
+let W,H,D,cw,ch,cols,rows,cx,cyy,unit;
+function resize(){
+  D=clamp(devicePixelRatio||1,2,3);W=innerWidth;H=innerHeight;
+  cv.width=round(W*D);cv.height=round(H*D);
+  const free=H-document.querySelector('.cap').offsetHeight-22;
+  unit=min(W/2.46,free/3.82);                  // пикселей на единицу сцены
+  ch=max(6,round(unit*3.8/165*D));cw=max(4,round(ch*.62)); // буква в пикселях экрана
+  cols=Math.ceil(2.7*unit*D/cw);rows=Math.ceil(3.9*unit*D/ch);
+  cx=W/2;cyy=free/2+6;
+  bake();
+}
+function blur(src,w,h,r){
+  const pass=(a,n,step,lines,jump)=>{
+    const o=new Float32Array(a.length);
+    for(let l=0;l<lines;l++){
+      const b=l*jump,g=i=>a[b+clamp(i,0,n-1)*step];let s=0;
+      for(let i=-r;i<=r;i++)s+=g(i);
+      for(let i=0;i<n;i++){o[b+i*step]=s/(2*r+1);s+=g(i+r+1)-g(i-r)}
+    }
+    return o;
+  };
+  return pass(pass(src,w,1,h,w),h,w,w,1);
+}
+// Рендерим сцену один раз и превращаем каждую клетку в букву с двумя цветами
+function bake(){
+  const w=cols*SX,h=rows*SY,t=texture(),f=gl.createFramebuffer(),z=gl.createRenderbuffer();
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindRenderbuffer(gl.RENDERBUFFER,z);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,z);
+  gl.viewport(0,0,w,h);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);
+  gl.useProgram(scene.p);
+  gl.uniform4f(scene.u.rot,1,0,cos(.1),sin(.1));
+  gl.uniform2f(scene.u.view,2*unit*D/(cols*cw),2*unit*D/(rows*ch));
+  attrs(scene,meshBuf,12,[['p',3,0],['n',3,3],['c',3,6],['m',3,9]]);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,triBuf);
+  const shot=pass=>{
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform1f(scene.u.pass,pass);
+    gl.drawElements(gl.TRIANGLES,tri.length,gl.UNSIGNED_INT,0);
+    const o=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,o);return o;
+  };
+  const rgb=shot(0),info=shot(1);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(f);gl.deleteRenderbuffer(z);gl.deleteTexture(t);
+
+  const n=cols*rows,col=new Float32Array(n*3),deep=new Float32Array(n).fill(-1.2),ids=new Int16Array(n).fill(-1),lum=new Float32Array(n);
+  const sum=(r,g,b)=>.3*r+.59*g+.11*b;
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const c=y*cols+x;let k=0,r=0,g=0,b=0,best=-9,id=-1;
+    for(let j=0;j<SY;j++)for(let i=0;i<SX;i++){
+      const o=((y*SY+j)*w+x*SX+i)*4;if(!info[o+3])continue;
+      const d=(info[o+1]+info[o+2]/255)/255*2.4-1.2;
+      k++;r+=rgb[o];g+=rgb[o+1];b+=rgb[o+2];if(d>best){best=d;id=info[o]-1}
+    }
+    if(k<SX*SY*.4)continue;
+    col[c*3]=r/k/168;col[c*3+1]=g/k/168;col[c*3+2]=b/k/168;ids[c]=id;deep[c]=best;lum[c]=sum(r,g,b)/k/168;
+  }
+  // мягкая тень в углублениях, тёмный контур у края и лёгкая резкость
+  const R=max(2,round(.085*unit*D/cw)),far=blur(blur(deep,cols,rows,R),cols,rows,R),near=blur(lum,cols,rows,1),fold=blur(deep,cols,rows,1),fold2=blur(deep,cols,rows,max(2,round(R/3)));
+  const out=[],glow=new Float32Array(n*3);
+  const show=(c,k)=>{ // мягкое ограничение яркости, чтобы белое не выгорало
+    const v=c.map(x=>x*k),p=max(...v,1e-4),q=p>.72?1-.28*exp(-(p-.72)/.28):p;return v.map(x=>x*q/p);
+  };
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const c=y*cols+x;if(ids[c]<0)continue;
+    let up=deep[c];
+    for(const [i,j] of [[1,0],[-1,0],[0,1],[0,-1]]){const X=x+i,Y=y+j;if(X>=0&&Y>=0&&X<cols&&Y<rows)up=max(up,deep[Y*cols+X])}
+    const line=ids[c]===SPRAY?0:smooth(.03,.17,up-deep[c]);
+    const k=(1-.5*smooth(.015,.4,far[c]-deep[c]))*(1-.42*smooth(.002,.035,fold[c]-deep[c]))*(1-.38*smooth(.004,.09,fold2[c]-deep[c]))*(1-.6*line)*clamp(1+.55*(1-near[c]/max(lum[c],.02)),.72,1.4);
+    // тени теплеют, а не сереют; цвет чуть насыщеннее
+    const warm=[pow(k,.72),k,pow(k,.9)],tint=v=>{const l=sum(...v);return v.map((x,t)=>max(0,l+(x-l)*1.2)*warm[t])};
+    const base=[col[c*3],col[c*3+1],col[c*3+2]];
+    let fg=show(tint(base),1.72),bg=fg.map(v=>v*.64);
+    // буква из фразы этого цветка
+    const p=phrases[ids[c]],top=rows-1-y;let gi=p[(x+top*5)%p.length];
+    if(glyphs[gi]===' ')bg=fg.map(v=>v*.78);
+    // если внутри клетки проходит край, ставим знак по форме этого края
+    const s=[];let lo=9,hi=-1;
+    for(let j=SY-1;j>=0;j--)for(let i=0;i<SX;i++){
+      const o=((y*SY+j)*w+x*SX+i)*4,v=info[o+3]?sum(rgb[o],rgb[o+1],rgb[o+2])/168:0;s.push(v);lo=min(lo,v);hi=max(hi,v);
+    }
+    if(hi-lo>max(.2,.52*hi)){
+      let a=0,b=0;const A=[0,0,0],B=[0,0,0];let m=0;
+      s.forEach((v,q)=>{
+        const e=(v-lo)/(hi-lo),o=((y*SY+SY-1-floor(q/SX))*w+x*SX+q%SX)*4;m+=e/s.length;
+        for(let t=0;t<3;t++){A[t]+=rgb[o+t]/168*e*e;B[t]+=rgb[o+t]/168*(1-e)*(1-e)}a+=e*e;b+=(1-e)*(1-e);s[q]=e;
+      });
+      let win=-9;for(const q of atlas.shapes){let v=0;for(let t=0;t<s.length;t++)v+=(s[t]-m)*q.s[t];if(v>win){win=v;gi=q.i}}
+      fg=show(tint(A.map(v=>v/a)),1.6);bg=show(tint(B.map((v,t)=>.6*v/b+.4*base[t])),1.1);
+    }
+    out.push(x,y,...fg,...bg,gi);
+    const g=max(0,(max(...fg)-.86)/.14);for(let t=0;t<3;t++)glow[c*3+t]=fg[t]*g;
+  }
+  count=out.length/9;
+  gl.bindBuffer(gl.ARRAY_BUFFER,cellBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);
+  // свечение: размытые яркие места
+  const px=new Uint8Array(n*4);
+  for(let t=0;t<3;t++){
+    const a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=glow[i*3+t];
+    const s=blur(blur(a,cols,rows,2),cols,rows,2),l=blur(blur(a,cols,rows,R*2),cols,rows,R*2);
+    for(let i=0;i<n;i++)px[i*4+t]=min(255,255*(.07*s[i]+.17*l[i])*[1,.82,.72][t]);
+  }
+  gl.bindTexture(gl.TEXTURE_2D,glowTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,cols,rows,0,gl.RGBA,gl.UNSIGNED_BYTE,px);
 }
 
-const FULL=3.6;
-const yaw=0,pitch=.1,ptr={x:0,y:0,k:0,on:false};
+/* ---------- кадр ---------- */
+const FULL=3.6,ptr={x:0,y:0,k:0,on:false},zoom={k:1,x:0,y:0,K:1,X:0,Y:0}; // большие буквы — куда стремимся
 let last=0,t0=0,T=calm?FULL:0,dir=1;
 function frame(now){
   requestAnimationFrame(frame);
   if(!t0)t0=last=now;
   const dt=min((now-last)/1000,.05),time=(now-t0)/1000;last=now;
-  ptr.k+=((ptr.on?1:0)-ptr.k)*min(1,dt*(ptr.on?12:4));
+  ptr.k+=((ptr.on&&zoom.K<1.05?1:0)-ptr.k)*min(1,dt*(ptr.on?12:4));
+  const f=calm?1:min(1,dt*14);for(const a of ['k','x','y'])zoom[a]+=(zoom[a.toUpperCase()]-zoom[a])*f;
   T+=dt*(dir>0?1:-3.2);
   if(T<=0&&dir<0){T=0;dir=1}
   T=min(T,FULL);
 
-  if(dirty){dirty=false;
-  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,cols*2,rows*2);
-  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-  gl.useProgram(scene.p);
-  gl.uniform4f(scene.u.rot,cos(yaw),sin(yaw),cos(pitch),sin(pitch));
-  gl.uniform4f(scene.u.view,2*unit/(cols*cell),2*unit/(rows*cell),0,0);
-  attrs(scene,meshBuf,10,[['p',3,0],['n',3,3],['c',4,6]]);
-  gl.drawArrays(gl.TRIANGLES,0,COUNT);
-  }
-
-  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
-  gl.clear(gl.COLOR_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);
-  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  const view=[zoom.k,zoom.x,zoom.y];
+  gl.bindTexture(gl.TEXTURE_2D,atlasTex);
   gl.useProgram(dust.p);
-  gl.uniform1f(dust.u.time,calm?20:time+20);gl.uniform1f(dust.u.size,cell*D*1.5);gl.uniform1f(dust.u.show,min(1,time));
+  const hi=codeOf.get('♥');gl.uniform2f(dust.u.heart,hi%16*64,floor(hi/16)*64);
+  gl.uniform3f(dust.u.view,...view);
+  gl.uniform1f(dust.u.time,calm?20:time+20);gl.uniform1f(dust.u.size,ch*2);gl.uniform1f(dust.u.show,min(1,time));
   attrs(dust,dustBuf,4,[['s',4,0]]);gl.drawArrays(gl.POINTS,0,DUST);
+  // сетка выровнена по пикселям, чтобы буквы были одинаковыми
+  const gw=cols*cw,gh=rows*ch,px=round(cx*D-gw/2),py=round(cyy*D-gh/2),box=[px/cv.width*2-1,1-(py+gh)/cv.height*2,gw/cv.width*2,gh/cv.height*2];
   gl.useProgram(tiles.p);
-  // сетка выровнена по пикселям, чтобы плитки были одинаковыми
-  const px=Math.round((cx-cols*cell/2)*D),py=Math.round((cyy-rows*cell/2)*D),gw=cols*cell*D,gh=rows*cell*D;
-  gl.uniform4f(tiles.u.box,px/cv.width*2-1,1-(py+gh)/cv.height*2,gw/cv.width*2,gh/cv.height*2);
-  gl.uniform2f(tiles.u.grid,cols,rows);gl.uniform1f(tiles.u.size,cell*D);
-  gl.uniform1f(tiles.u.T,T);gl.uniform2f(tiles.u.res,W/2,H/2);gl.uniform3f(tiles.u.ptr,ptr.x/W*2-1,1-ptr.y/H*2,ptr.k);gl.uniform1f(tiles.u.time,calm?0:time);
-  gl.bindTexture(gl.TEXTURE_2D,tex);
-  attrs(tiles,cellBuf,2,[['cell',2,0]]);gl.drawArrays(gl.POINTS,0,cells);
+  gl.uniform4f(tiles.u.box,...box);gl.uniform3f(tiles.u.view,...view);
+  gl.uniform2f(tiles.u.grid,cols,rows);gl.uniform2f(tiles.u.res,W/2,H/2);
+  gl.uniform1f(tiles.u.size,ch);gl.uniform1f(tiles.u.asp,cw/ch);
+  gl.uniform3f(tiles.u.ptr,ptr.x/W*2-1,1-ptr.y/H*2,ptr.k);
+  gl.uniform1f(tiles.u.T,T);gl.uniform1f(tiles.u.time,calm?0:time);
+  attrs(tiles,cellBuf,9,[['cell',2,0],['fg',3,2],['bg',3,5],['gi',1,8]]);gl.drawArrays(gl.POINTS,0,count);
+  gl.blendFunc(gl.ONE,gl.ONE);gl.bindTexture(gl.TEXTURE_2D,glowTex);
+  gl.useProgram(halo.p);gl.uniform4f(halo.u.box,...box);gl.uniform3f(halo.u.view,...view);
+  gl.uniform1f(halo.u.show,smooth(2.2,FULL,T)*(calm?1:.88+.12*sin(time*1.1))/max(1,zoom.k*.8));
+  attrs(halo,quadBuf,2,[['q',2,0]]);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }
-const title=()=>mosaic(document.querySelector('h1'),'Этот букет не завянет');
-Promise.race([document.fonts.load('8px "Press Start 2P"','Этот букет'),new Promise(r=>setTimeout(r,2000))]).catch(()=>{}).then(()=>{const fit=()=>{title();if(gl)resize()};fit();addEventListener('resize',fit)});
-const again=()=>{if(!calm)dir=-1};
-let down=null;
-const follow=e=>{ptr.x=e.clientX;ptr.y=e.clientY;ptr.on=true};
-cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);down={x:e.clientX,y:e.clientY};follow(e)});
-cv.addEventListener('pointermove',follow);
-cv.addEventListener('pointerup',e=>{
-  if(down&&hypot(e.clientX-down.x,e.clientY-down.y)<8)again();
-  down=null;if(e.pointerType!=='mouse')ptr.on=false;
+
+/* ---------- управление ---------- */
+const h1=document.querySelector('h1'),hint=document.querySelector('.hint'),HINT=hint.innerHTML;
+function zoomTo(k,x,y){ // точка под пальцем остаётся на месте
+  k=clamp(k,1,min(7,maxPoint/ch));
+  const a=x/W*2-1,b=1-y/H*2,q=k/zoom.K;
+  zoom.X=a-(a-zoom.X)*q;zoom.Y=b-(b-zoom.Y)*q;zoom.K=k;pan(0,0);
+}
+function pan(dx,dy){
+  const m=zoom.K-1;
+  zoom.X=clamp(zoom.X+dx/W*2,-m,m);zoom.Y=clamp(zoom.Y+-dy/H*2,-m,m);
+  const near=zoom.K>1.05;
+  if(near!==document.body.classList.contains('near')){document.body.classList.toggle('near',near);hint.innerHTML=near?'Нажми, чтобы отдалить':HINT}
+}
+const again=()=>{if(zoom.K>1.05)zoomTo(1,W/2,H/2);else if(!calm)dir=-1};
+const fingers=new Map();let down=null,span=0;
+const spread=()=>{const [a,b]=[...fingers.values()];return {d:hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(fingers.size===1)down={x:e.clientX,y:e.clientY,tap:true};
+  else{down&&(down.tap=false);ptr.on=false;span=spread().d}
+  if(fingers.size===1){ptr.x=e.clientX;ptr.y=e.clientY;ptr.on=true}
 });
-for(const n of ['pointercancel','pointerleave'])cv.addEventListener(n,()=>{down=null;ptr.on=false});
-cv.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();again()}});
+cv.addEventListener('pointermove',e=>{
+  const f=fingers.get(e.pointerId);
+  if(fingers.size>=2&&f){
+    const o=spread();f.x=e.clientX;f.y=e.clientY;const n=spread();
+    pan(n.x-o.x,n.y-o.y);zoomTo(zoom.K*n.d/max(20,span),n.x,n.y);span=max(20,n.d);return;
+  }
+  if(down&&hypot(e.clientX-down.x,e.clientY-down.y)>8)down.tap=false;
+  if(f){if(zoom.K>1.05)pan(e.clientX-f.x,e.clientY-f.y);f.x=e.clientX;f.y=e.clientY}
+  if(fingers.size<2){ptr.x=e.clientX;ptr.y=e.clientY;ptr.on=true}
+});
+cv.addEventListener('pointerup',e=>{
+  fingers.delete(e.pointerId);
+  if(!fingers.size){if(down&&down.tap)again();down=null}
+  if(e.pointerType!=='mouse')ptr.on=false;
+});
+for(const n of ['pointercancel','pointerleave'])cv.addEventListener(n,e=>{fingers.delete(e.pointerId);if(!fingers.size)down=null;ptr.on=false});
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomTo(zoom.K*exp(-clamp(e.deltaY,-120,120)*.004),e.clientX,e.clientY)},{passive:false});
+cv.addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();again()}
+  else if(e.key==='+'||e.key==='=')zoomTo(zoom.K*1.5,W/2,H*.3);
+  else if(e.key==='-')zoomTo(zoom.K/1.5,W/2,H*.3);
+});
 if(gl){
   setup();
   cv.addEventListener('webglcontextlost',e=>e.preventDefault());
   cv.addEventListener('webglcontextrestored',setup);
   requestAnimationFrame(frame);
-}else document.querySelector('.hint').textContent='Этот браузер не показывает 3D. Открой страницу в Chrome или Safari.';
+}else hint.textContent='Этот браузер не показывает 3D. Открой страницу в Chrome или Safari.';
+const title=()=>mosaic(h1,'Этот букет не завянет');
+Promise.race([document.fonts.load('8px "Press Start 2P"','Этот букет'),new Promise(r=>setTimeout(r,2000))]).catch(()=>{}).then(()=>{
+  let size='';
+  const fit=()=>{const s=innerWidth+'x'+innerHeight;if(s===size)return;size=s;title();zoomTo(1,0,0);if(gl)resize()};
+  fit();addEventListener('resize',fit);
+});
 </script>
 </body>
 </html>
