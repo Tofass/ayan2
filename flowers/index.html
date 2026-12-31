@@ -43,7 +43,7 @@ h1{font:20px/1.3 "Press Start 2P",monospace;margin:0;min-height:20px}
 <canvas id="c" tabindex="0" role="img" aria-label="Букет из красных и белых роз, розовых и белых тюльпанов и хризантем"></canvas>
 <div class="cap">
   <h1>Этот букет не завянет</h1>
-  <p class="hint">Крути и приближай: он из слов<br>Нажми: соберётся снова</p>
+  <p class="hint">Крути и приближай: он из слов</p>
   <a href="../">Вернуться к сердцу</a>
 </div>
 <script src="../mosaic.js"></script>
@@ -61,12 +61,11 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 /* ---------- из каких слов что собрано ---------- */
-// Номер материала = номер строки. С пятой строки — цветы, у каждого свой язык.
+// Номер материала = номер строки. С пятой строки — цветы: у соседних цветов разные языки.
 const LEAF=0,RIBBON=1,PAPER=2,SPRAY=3,BLOOM=4;
-const WORDS=['люблю','навсегда ♥','я тебя люблю ','*',
-  'eu te amo ♥','я тебе кохаю ♥','kocham cię ♥','мен сени сүйөм ♥','te iubesc ♥',
-  'я тебя люблю ♥','je t’aime ♥','seni seviyorum ♥','мен сені сүйемін ♥','ti amo ♥','愛してる♥','te quiero ♥',
-  'i love you ♥','사랑해♥','я тебя люблю ♥','ich liebe dich ♥','σ’ αγαπώ ♥','我爱你♥'];
+const LOVE=['mən səni sevirəm ♥','seni seviyorum ♥','я тебя люблю ♥','i love you ♥'];
+const WORDS=['люблю','навсегда ♥',LOVE.map(w=>w.replace('♥','')).join(' '),'*',
+  ...[0,2,1,3,0, 2,1,3, 0,0, 3,1, 1,3,2, 3,1,0].map(i=>LOVE[i])]; // порядок как в PLACE
 const EDGES='/\\|-_=()<>^v~LJTYr7';
 
 /* ---------- геометрия ---------- */
@@ -80,8 +79,20 @@ function shade(p){
   }
   return max(.7,s);
 }
+// Бумага — два листа. Край листа: спереди сходится углом, сзади почти ровный
+const SHEETS=[[0,0,.14,1],[-.052,.075,-.1,.5]]; // отступ от оси, подъём, перекос, глубина складок
+const rim=([,lift,skew],c,s)=>{const k=abs(c);return s>0?-.52+lift+.49*k/(1-.677*k)+skew*c*(1-k*k):1+lift-.24*(1-k*k)};
+const girth=(grow,y,s)=>{const h=max(0,y+.95);return [.13+grow+.5*h,.13+grow+(s>0?.38:.4)*h]};
+// Всё, что ниже края бумаги, прижато внутрь неё; выше края цветы свободно свешиваются
+function tuck([x,y,z]){
+  const [a,b]=girth(SHEETS[1][0],y,z),q=hypot(x/a,z/b);if(q<.6)return [x,y,z];
+  const top=max(...SHEETS.map(o=>rim(o,x/a/q,z)))+.03,lim=1-.05/b,soft=lim*.75;
+  const to=q<soft?q:soft+(lim-soft)*(1-exp(-(q-soft)/(lim-soft))),k=1+(to/q-1)*(1-smooth(top,top+.1,y));
+  return [x*k,y,z*k];
+}
 // Лоскут поверхности: f(u,v) → точка, col(u,v) → цвет; u∈[−1,1], v∈[0,1]
-function patch(nu,nv,f,col){
+function patch(nu,nv,shape,col){
+  const f=mat.id===PAPER||mat.id===RIBBON?shape:(u,v)=>tuck(shape(u,v));
   const base=verts.length/13,h=own>=0&&heads[own].soft?heads[own]:null;
   for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){
     const u=i/nu*2-1,v=j/nv,p=f(u,v),e=.01;
@@ -185,7 +196,7 @@ const RR=T=>rose(T,ROSE_R),RW=T=>rose(T,ROSE_W),TP=T=>tulip(T,TUL_P),TW=T=>tulip
 const KNOT=[0,-.95,0];
 // x, y, z бутонов: задние ряды выше, передние ниже
 const PLACE=[
-  [RW,-.42,1.06,-.66],[TP,.02,1.1,-.7],[RR,.44,1.04,-.66],[MP,-.7,.98,-.5],[MW,.72,1.0,-.5],
+  [RW,-.42,1.06,-.66],[TP,.02,1.1,-.7],[RR,.44,1.04,-.66],[MP,-.64,1.1,-.46],[MW,.66,1.12,-.46],
   [TW,0,1.43,-.36],[RR,-.43,1.27,-.28],[MP,.43,1.27,-.28],
   [TP,-.83,1.0,-.06],[RR,.82,1.05,-.06],
   [MW,-.22,.93,.08],[TP,.22,.86,.03],
@@ -211,7 +222,7 @@ function sprig(end,n,spread){
 function build(){
   PLACE.forEach(([make,x,y,z],i)=>{
     const up=make===TP||make===TW,rose=make===RR||make===RW,back=z<-.4?-1:1;
-    heads.push({make,soft:!up,c:[x,y,z],d:norm(up?[x*.38,1,z*.5+.08]:rose?[x*.45,.72,.7*back]:back<0?[x*.8,.62,-.6]:[x*.45,.42,.92]),k:up?.97:rose?.98:.93,o:1+.1*i});
+    heads.push({make,soft:!up,c:[x,y,z],d:norm(up?[x*.38,1,z*.5+.08]:rose?[x*.45,.72,.7*back]:back<0?[x*.7,.75,-.55]:[x*.45,.42,.92]),k:up?.97:rose?.98:.93,o:1+.1*i});
   });
   heads.forEach((h,i)=>{own=i;born=h.o;mat={id:BLOOM+i,gloss:h.soft?.1:.22,glow:h.soft?.22:.42};h.make(frameOf(h.c,h.d,rnd()*6,h.k))});
   own=-1;
@@ -231,19 +242,18 @@ function build(){
   for(const [x,y,z] of [[-.2,1.2,.02],[.22,1.17,.02],[-.62,1.0,.1],[.6,.95,.15],[-.42,.62,.42],[.33,.56,.42],[-.2,.72,.3],[.2,.35,.56],[-.2,.02,.6],[-.78,.8,.14],[.8,.82,.12]])sprig([x,y,z],7,.07);
   // бумага: спереди края сходятся углом, по бокам поднимаются выше цветов
   born=0;mat={id:PAPER,gloss:.05,glow:v=>.22+.78*smooth(.55,.95,v)}; // у бумаги glow — яркость изнанки
-  const sheet=(grow,lift,skew,A,B,ph)=>patch(150,22,(u,v)=>{
-    const a=u*PI,c=cos(a),s=sin(a),k=abs(c);
-    const top=s>0?-.52+lift+.49*k/(1-.677*k)+skew*c*(1-k*k):1+lift-.24*(1-k*k);
-    const fold=(.017*sin(a*17+ph)+.009*sin(a*31+2*ph)+.006*sin(a*53+v*4))*v;
-    const y=-.95+(top+.95)*v,w=.13+grow+.5*(y+.95);
-    return [c*(w+fold),y,s*(.13+grow+(s>0?.38:.4)*(y+.95)+fold)];
+  const sheet=(o,A,B,ph)=>patch(150,22,(u,v)=>{
+    const a=u*PI,c=cos(a),s=sin(a);
+    const fold=(.017*sin(a*17+ph)+.009*sin(a*31+2*ph)+.006*sin(a*53+v*4))*v*o[3];
+    const y=-.95+(rim(o,c,s)+.95)*v,[w,d]=girth(o[0],y,s);
+    return [c*(w+fold),y,s*(d+fold)];
   },(u,v)=>{
     const a=u*PI,cuff=v>.955?.4:v>.9?-.32*smooth(.9,.93,v):0;
     const c=mix(A,B,clamp(.5+.28*v+.2*sin(a*17+ph)*v+.1*sin(a*31+2*ph)*v+.05*sin(a*90+v*30)+cuff));
     return c;
   });
-  sheet(0,0,.14,hex('#7a573a'),hex('#f0d2a8'),0);
-  sheet(-.035,.075,-.1,hex('#a08468'),hex('#fff0da'),1.3);
+  sheet(SHEETS[0],hex('#7a573a'),hex('#f0d2a8'),0);
+  sheet(SHEETS[1],hex('#a08468'),hex('#fff0da'),1.3);
   mat={id:PAPER,gloss:.05,glow:.35};
   patch(80,10,(u,v)=>{const a=-u*PI,q=.13+.22*pow(v,.8)+(.03*sin(a*9)+.012*sin(a*19+1))*v;return [cos(a)*q,-.95-.62*v+.03*sin(a*5)*v,sin(a)*q]},
     (u,v)=>mix(hex('#7a573a'),hex('#f0d2a8'),clamp(.36+.3*v+.35*sin(u*PI*9)*v+.12*sin(u*PI*19+1)*v-.35*(1-smooth(0,.18,v)))));
@@ -289,13 +299,11 @@ loosePetals();
 const mesh=new Float32Array(verts),tri=new Uint32Array(index);verts.length=index.length=0;
 
 /* ---------- буквы ---------- */
-// Иероглиф занимает две клетки: «愛0» — левая половина, «愛1» — правая
-const split=w=>[...w].flatMap(c=>/[\u3040-\u9fff\uac00-\ud7af]/.test(c)?[c+'0',c+'1']:[c]);
 const FALL='люблю♥'; // надпись на летящих лепестках: первые ячейки атласа подряд
-const glyphs=[...FALL,...new Set([...WORDS.flatMap(split),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
+const glyphs=[...FALL,...new Set([...WORDS.join(''),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
 // строка = материал, в клетке номер буквы и длина фразы
-const phrases=new Uint8Array(32*32*4);
-WORDS.forEach((w,j)=>split(w).forEach((c,i,a)=>phrases.set([codeOf.get(c),a.length,0,255],(j*32+i)*4)));
+const phrases=new Uint8Array(64*32*4);
+WORDS.forEach((w,j)=>[...w].forEach((c,i,a)=>phrases.set([codeOf.get(c),a.length,0,255],(j*64+i)*4)));
 const SX=3,SY=5; // проб сцены на одну букву
 function drawAtlas(){
   // 16×16 ячеек по 64 пикселя, сама буква занимает 36×60
@@ -303,11 +311,10 @@ function drawAtlas(){
   const g=c.getContext('2d',{willReadFrequently:true});
   g.fillStyle='#000';g.fillRect(0,0,1024,1024);
   g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
-  glyphs.forEach((t,i)=>{
-    const ch=t[0],half=t.length>1?(t[1]==='0'?18:-18):0;
-    g.font=`800 ${half?62:56}px Consolas,Menlo,"DejaVu Sans Mono",ui-monospace,monospace`;
-    g.save();g.beginPath();g.rect(i%16*64+(half?14:0),floor(i/16)*64,half?36:64,64);g.clip();g.translate(i%16*64+32+half,floor(i/16)*64+33);
-    g.scale(min(1,(half?68:37)/max(1,g.measureText(ch).width)),1);g.fillText(ch==='♥'?'♥\uFE0E':ch,0,0);g.restore(); // FE0E: сердце буквой, а не эмодзи
+  g.font='800 56px Consolas,Menlo,"DejaVu Sans Mono",ui-monospace,monospace';
+  glyphs.forEach((ch,i)=>{
+    g.save();g.translate(i%16*64+32,floor(i/16)*64+33);g.scale(min(1,37/max(1,g.measureText(ch).width)),1);
+    g.fillText(ch==='♥'?'♥\uFE0E':ch,0,0);g.restore(); // FE0E: сердце буквой, а не эмодзи
   });
   // очертания знаков для контуров: по ним подбирается «/», «(», «_» вдоль края
   const shapes=[...EDGES].map(ch=>{
@@ -512,8 +519,8 @@ function setup(){
         *(1.-.6*line)*clamp(1.+.55*(1.-round/max(lum(base),.02)),.72,1.4);
       warm=vec3(pow(k,.72),k,pow(k,.9));
       // буква из фразы этого цветка
-      float len=floor(texture2D(t3,vec2(.5,id+.5)/32.).g*255.+.5),x=mod(cell.x+(grid.y-1.-cell.y)*5.,len);
-      float gi=floor(texture2D(t3,vec2(x+.5,id+.5)/32.).r*255.+.5);
+      float len=floor(texture2D(t3,vec2(.5,id+.5)/vec2(64.,32.)).g*255.+.5),x=mod(cell.x+(grid.y-1.-cell.y)*5.,len);
+      float gi=floor(texture2D(t3,vec2(x+.5,id+.5)/vec2(64.,32.)).r*255.+.5);
       vec3 fg=show(tint(base),1.72),bg=fg*(gi==${codeOf.get(' ')}.?.78:.64);
       // если внутри клетки проходит край, ставим знак по форме этого края
       vec3 c[15];float s[15];float lo=9.,hi=-1.;
@@ -551,7 +558,7 @@ function setup(){
   atlasTex=texture();
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas.c);
   gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-  wordTex=texture(gl.NEAREST);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,32,32,0,gl.RGBA,gl.UNSIGNED_BYTE,phrases);
+  wordTex=texture(gl.NEAREST);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,64,32,0,gl.RGBA,gl.UNSIGNED_BYTE,phrases);
   fallTex=texture();fallFbo=gl.createFramebuffer();
   resize();
 }
@@ -620,18 +627,16 @@ function pose(yaw,pitch,air){
 /* ---------- кадр ---------- */
 const FULL=4.9,zoom={k:1,x:0,y:0,K:1,X:0,Y:0}; // большие буквы — куда стремимся
 const SWAY=.4,TILT=.2,view3={yaw:0,pitch:TILT,vy:0,vp:0,held:false}; // как повёрнут букет
-let last=0,t0=0,T=calm?FULL:0,dir=1,phase=0,air=0,alive=calm?0:1,lag=16,odd=false;
+let last=0,t0=0,T=calm?FULL:0,phase=0,air=0,alive=calm?0:1,lag=16,odd=false;
 function frame(now){
   requestAnimationFrame(frame);
   if(!t0)t0=last=now;
   const dt=min((now-last)/1000,.05),time=(now-t0)/1000;last=now;
   const f=calm?1:min(1,dt*14);for(const a of ['k','x','y'])zoom[a]+=(zoom[a.toUpperCase()]-zoom[a])*f;
-  T+=dt*(dir>0?1:-3.2);
-  if(T<=0&&dir<0){T=0;dir=1;view3.yaw=phase=0;view3.pitch=TILT}
-  T=min(T,FULL);
+  T=min(T+dt,FULL);
 
-  // букет сам покачивается; замирает, пока его крутят или читают вблизи
-  const v=view3;alive+=((calm||v.held||zoom.K>1.05?0:1)-alive)*min(1,dt*3);
+  // букет сам покачивается; замирает, только пока его крутят
+  const v=view3;alive+=((calm||v.held?0:1)-alive)*min(1,dt*3);
   phase+=dt*alive*.6;air+=dt*alive;
   if(!v.held){v.yaw+=v.vy*dt;v.pitch=clamp(v.pitch+v.vp*dt,-.2,.9);v.vy*=exp(-dt*2.8);v.vp*=exp(-dt*4)}
   // на медленном телефоне букет пересчитывается через кадр
@@ -695,9 +700,9 @@ function pan(dx,dy){
   const near=zoom.K>1.05;
   if(near!==document.body.classList.contains('near')){document.body.classList.toggle('near',near);hint.innerHTML=near?'Нажми, чтобы отдалить':HINT}
 }
-const again=()=>{if(zoom.K>1.05)zoomTo(1,W/2,H/2);else if(calm){view3.yaw=0;view3.pitch=TILT}else dir=-1};
+const back=()=>{if(zoom.K>1.05)zoomTo(1,W/2,H/2)}; // нажатие только отдаляет
 function spin(dx,dy,ms){ // пиксели пальца → угол, плюс скорость для разгона
-  const v=view3,a=dx*.0085,b=dy*.006,k=1000/max(8,ms);
+  const v=view3,near=pow(zoom.K,-.7),a=dx*.0085*near,b=dy*.006*near,k=1000/max(8,ms);
   v.yaw+=a;v.pitch=clamp(v.pitch+b,-.2,.9);v.vy+=(clamp(a*k,-4.5,4.5)-v.vy)*.4;v.vp+=(clamp(b*k,-3,3)-v.vp)*.4;
 }
 let moved=0;
@@ -705,36 +710,36 @@ const fingers=new Map();let down=null,span=0;
 const spread=()=>{const [a,b]=[...fingers.values()];return {d:hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
 cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  view3.vy=view3.vp=0;moved=e.timeStamp;
+  moved=e.timeStamp;
   if(fingers.size===1)down={x:e.clientX,y:e.clientY,tap:true};
   else{down&&(down.tap=false);span=spread().d}
 });
 cv.addEventListener('pointermove',e=>{
   const f=fingers.get(e.pointerId);
   if(fingers.size>=2&&f){
-    view3.held=false;view3.vy=view3.vp=0;const o=spread();f.x=e.clientX;f.y=e.clientY;const n=spread();
+    view3.held=false;const o=spread();f.x=e.clientX;f.y=e.clientY;const n=spread();
     pan(n.x-o.x,n.y-o.y);zoomTo(zoom.K*n.d/max(20,span),n.x,n.y);span=max(20,n.d);return;
   }
   if(down&&hypot(e.clientX-down.x,e.clientY-down.y)>8)down.tap=false;
   if(f&&down&&!down.tap){
-    if(zoom.K>1.05)pan(e.clientX-f.x,e.clientY-f.y);
-    else{view3.held=true;spin(e.clientX-f.x,e.clientY-f.y,e.timeStamp-moved)}
+    if(!view3.held){view3.held=true;view3.vy=view3.vp=0}
+    spin(e.clientX-f.x,e.clientY-f.y,e.timeStamp-moved);
   }
   if(f){f.x=e.clientX;f.y=e.clientY;moved=e.timeStamp}
 });
 cv.addEventListener('pointerup',e=>{
   fingers.delete(e.pointerId);
   if(!fingers.size){
-    if(down&&down.tap)again();
-    if(e.timeStamp-moved>90)view3.vy=view3.vp=0; // палец остановился — без разгона
+    if(down&&down.tap)back();
+    if(view3.held&&e.timeStamp-moved>90)view3.vy=view3.vp=0; // палец остановился — без разгона
     down=null;view3.held=false;
   }
 });
 for(const n of ['pointercancel','pointerleave'])cv.addEventListener(n,e=>{fingers.delete(e.pointerId);if(!fingers.size){down=null;view3.held=false}});
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomTo(zoom.K*exp(-clamp(e.deltaY,-120,120)*.004),e.clientX,e.clientY)},{passive:false});
 cv.addEventListener('keydown',e=>{
-  if(e.key==='Enter'||e.key===' '){e.preventDefault();again()}
-  else if(/^Arrow/.test(e.key)){e.preventDefault();const [x,y]={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(zoom.K>1.05)pan(-60*x,-60*y);else{view3.vy+=1.6*x;view3.vp+=1.6*y}}
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();back()}
+  else if(/^Arrow/.test(e.key)){e.preventDefault();const [x,y]={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];view3.vy+=1.6*x;view3.vp+=1.6*y}
   else if(e.key==='+'||e.key==='=')zoomTo(zoom.K*1.5,W/2,H*.3);
   else if(e.key==='-')zoomTo(zoom.K/1.5,W/2,H*.3);
 });
