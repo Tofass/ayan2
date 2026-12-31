@@ -38,16 +38,14 @@ function drawAtlas(){
 }
 
 /* ---------- падающие лепестки ---------- */
-// Каждый — изогнутый лоскут со своей осью вращения. Летят по бокам, каждый четвёртый впереди.
-const PETALS=32,FRONT=PETALS/4,loose=[];let backCount=0;
+// Каждый — изогнутый лоскут со своим размером, скоростью и осью вращения.
+// Сначала те, что летят за букетами, потом те, что перед ними.
+const BEHIND=130,AHEAD=34,EACH=4*6*6,loose=[];
 (()=>{
-  const kinds=['pinkTulip','redRose','pinkPeony','pinkMum','whiteRose','violetTulip'].map(k=>paint(C_[k])),nu=6,nv=8;seed=11;
-  for(let q=0;q<PETALS;q++){
-    const i=q<PETALS-FRONT?floor(q*4/3)+1:(q-PETALS+FRONT)*4,near=q>=PETALS-FRONT; // сначала дальние, потом ближние
-    if(q===PETALS-FRONT)backCount=loose.length/17;
-    const [edge,body,deep]=kinds[floor(rnd()*kinds.length)],twist=.5*(rnd()-.5),cup=.2+.14*rnd();
-    const home=(i%2?1:-1)*pow(.16+.84*rnd(),.6),phase=i*.618%1,size=(.115+.055*rnd())*(near?1.3:1),axis=norm([rnd()-.5,rnd()-.5,rnd()-.5]);
-    const a=[home,phase,size,near?1.36:1],b=[...axis.map(x=>x*(1.7+1.2*rnd())*(rnd()<.5?-1:1)),rnd()*2*PI];
+  const kinds=['pinkTulip','redRose','pinkPeony','pinkMum','whiteRose','violetTulip'].map(k=>paint(C_[k])),nu=4,nv=6;seed=11;
+  for(let q=0;q<BEHIND+AHEAD;q++){
+    const [edge,body,deep]=kinds[floor(rnd()*kinds.length)],twist=.5*(rnd()-.5),cup=.2+.14*rnd(),axis=norm([rnd()-.5,rnd()-.5,rnd()-.5]);
+    const a=[(q*.7549+.05*rnd())%1,(q*.5698+.05*rnd())%1,.042+.076*pow(rnd(),1.7),.75+.6*rnd()],b=[...axis.map(x=>x*(1.3+1.3*rnd())*(rnd()<.5?-1:1)),rnd()*2*PI];
     const f=(u,v)=>{const w=.43*pow(sin(PI*(.07+.85*pow(v,.85))),.8),t=twist*(v-.5);
       return [w*u,(v-.5)*(1-.1*u*u),cup*u*u-.5*cup*pow(2*v-1,2)+t*u]};
     const put=(u,v)=>{
@@ -170,14 +168,15 @@ function setup(){
   // лепесток: падает ровно, качается из стороны в сторону и кувыркается
   petals=program(`
     attribute vec3 p,n,c;attribute vec4 a,b;
-    uniform vec4 area;uniform vec2 toClip;uniform float time,grow;varying vec3 N,C;
+    uniform vec4 toClip;uniform vec2 area,shift;uniform float time,s,born,past,dusk;varying vec3 N,C;
     vec3 turn(vec3 v,vec3 k,float t){return v*cos(t)+cross(k,v)*sin(t)+k*dot(k,v)*(1.-cos(t));}
     void main(){
-      float l=fract(a.y+time*.37*a.w/area.z),w=1.05+.45*fract(a.y*7.3);
-      vec2 o=vec2(a.x*area.x+.13*a.w*sin(time*w+b.w),area.y-area.z*l);
-      float s=a.z*grow,t=length(b.xyz);vec3 k=b.xyz/t;
-      N=turn(n,k,t*time+b.w);C=c;
-      gl_Position=vec4((o+turn(p,k,t*time+b.w).xy*s)*toClip+vec2(0.,area.w),0.,1.);
+      // место в своём слое; ушедший за край возвращается с другой стороны
+      vec2 o=(fract(a.xy+shift-vec2(0.,time*.075*a.w/area.y))-.5)*2.*area*s;
+      o.x+=1.1*a.z*s*sin(time*(.8+.6*fract(a.y*7.3))+b.w);o*=1.+4.*past*past;
+      float t=length(b.xyz);vec3 k=b.xyz/t;
+      N=turn(n,k,t*time+b.w);C=c*dusk;
+      gl_Position=vec4((o+turn(p,k,t*time+b.w).xy*a.z*s*born)*toClip.xy+toClip.zw,0.,1.);
     }`,`
     varying vec3 N,C;
     void main(){
@@ -186,9 +185,9 @@ function setup(){
       vec3 c=C*(vec3(.5,.44,.44)+vec3(.86,.83,.79)*d+vec3(.5,.38,.32)*max(0.,-k));
       gl_FragColor=vec4(min(c*vec3(1.,.93,.88),1.),1.);
     }`);
-  fall=program(BOX,`varying vec2 U;uniform sampler2D img;uniform vec2 grid;uniform float side,alpha;${LETTER}
+  fall=program(BOX,`varying vec2 U;uniform sampler2D img;uniform vec2 grid,texel;uniform float side,alpha;${LETTER}
     void main(){
-      vec2 g=U*grid,c=floor(g);vec4 k=texture2D(img,vec2((c.x+.5)/grid.x*.5+side,(c.y+.5)/grid.y));
+      vec2 g=U*grid,c=floor(g);vec4 k=texture2D(img,(c+.5)*texel+vec2(side,0.));
       if(k.a<.45)discard;
       vec3 f=k.rgb/k.a;gl_FragColor=vec4(letter(f*1.12,f*.68,mod(c.x+(grid.y-c.y)*5.,${FALL.length}.),fract(g)),1.)*alpha;
     }`);
@@ -445,8 +444,8 @@ function resize(){
   L={u,A,B,x:W/2,y,hs:min((A*sqrt(beside)-.62*u-2)/1.17,gap/2.3,W/3),fu:min(W/2.5,H/4),big:min(W/2.6,H/2.9)};
   L.hy=y-.9*u*(1-behind)+.13*L.hs;
   // подробная сетка: в полный рост буква занимает целое число пикселей экрана
-  const px=L.fu*D,ch=max(5,round(px*VH/250)),cw=max(3,round(ch*.62)),fall=max(7,round(px*3.8/165));
-  L.fall=[max(4,round(fall*.62)),fall];
+  const px=L.fu*D,ch=max(5,round(px*VH/250)),cw=max(3,round(ch*.62)),fall=max(5,round(px*2.4/165),Math.ceil(cv.width/620));
+  L.fall=[max(3,round(fall*.62)),fall];
   for(const o of [slot,stage])if(o)Object.values(o).forEach(drop);
   for(const o of items){drop(o.fg);drop(o.bg);o.shown=o.staged=false}
   stage=grid(Math.ceil(VW*px/cw),Math.ceil(VH*px/ch));stage.row=ch/px;stage.col=cw/px;
@@ -518,25 +517,33 @@ function frame(now){
   for(let i=0;i<N&&left>0;i++){const o=items[turn=(turn+1)%N];if(wait.includes(o)&&!(calm&&o.still===belt.a))redraw(o)}
 
   const clip=(x,y,w,h)=>[x/cv.width*2-1,1-(y+h)/cv.height*2,w/cv.width*2,h/cv.height*2];
-  // лепестки рисуются в маленькую картинку: слева дальние, справа ближние
+  // Лепестки — часть сцены. Слои отличаются по размеру вдвое: приближаешься — ближний слой пролетает мимо,
+  // а из глубины вырастает следующий; отдаляешься — всё идёт обратно. Слева в картинке дальние, справа ближние.
+  const near=target<0?1:clamp(zoom.k*(target===HEART?L.hs/L.big:items[target].u/L.fu),1,2.6),deep=pow(near,.6);
   gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);
-  const {gc,gr}=L,[cw,ch]=L.fall,unit=L.fu,mid=gr*ch/2;
-  gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,fallFbo);gl.viewport(0,0,gc*4,gr*2);gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(petals.p);
-  gl.uniform4f(petals.u.area,W/2/unit*1.02,H/2/unit+.2,H/unit+.4,(mid-H/2*D)/mid);
-  gl.uniform2f(petals.u.toClip,2*unit*D/(gc*cw),2*unit*D/(gr*ch));
-  gl.uniform1f(petals.u.time,calm?20:time+20);gl.uniform1f(petals.u.grow,.6+.4*away);
+  const [cw,ch]=L.fall.map(v=>v*near),gc=min(L.gc,Math.ceil(cv.width/cw)),gr=min(L.gr,Math.ceil(cv.height/ch)),unit=L.fu,area=[W/2/unit+.2,H/2/unit+.2];
+  gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,fallFbo);gl.viewport(0,0,L.gc*4,L.gr*2);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(petals.p);gl.uniform2f(petals.u.area,...area);gl.uniform1f(petals.u.time,calm?20:time+20);
+  gl.uniform4f(petals.u.toClip,2*unit*D/(gc*cw),2*unit*D/(gr*ch),W*D/(gc*cw)-1,1-H*D/(gr*ch));
   attrs(petals,looseBuf,68,[['p',3,0],['n',3,12],['c',3,24],['a',4,36],['b',4,52]]);
-  gl.viewport(0,0,gc*2,gr*2);gl.drawArrays(gl.TRIANGLES,0,backCount);
-  gl.viewport(gc*2,0,gc*2,gr*2);gl.drawArrays(gl.TRIANGLES,backCount,loose.length/17-backCount);
+  const crowd=clamp(W*H/unit/unit/27,.5,1);
+  for(const [x,first,n,depth,most] of [[0,0,BEHIND,.85,8],[L.gc*2,BEHIND,AHEAD,1.15,4.5]]){
+    const k=pow(zoom.k,depth),slide=zoom.k>1.001?(k-1)/(zoom.k-1):depth,size=1.5*k;gl.viewport(x,0,gc*2,gr*2);
+    for(let j=floor(Math.log2(size/deep));size/pow(2,j)<most*deep;j--){
+      const s=size/pow(2,j),q=s/deep,chance=v=>{const h=sin(j*127.1+v*311.7+first)*43758.5453;return h-floor(h)};
+      gl.uniform2f(petals.u.shift,chance(1)+zoom.x*slide*W/2/unit/(2*area[0]*s),chance(2)+zoom.y*slide*H/2/unit/(2*area[1]*s));
+      gl.uniform1f(petals.u.s,s);gl.uniform1f(petals.u.born,smooth(.92,1.16,q));gl.uniform1f(petals.u.past,smooth(most*.68,most,q));
+      gl.uniform1f(petals.u.dusk,first?1:.6+.4*smooth(1,4,q));gl.drawArrays(gl.TRIANGLES,first*EACH,round(n*crowd)*EACH);
+    }
+  }
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
 
   gl.viewport(0,0,cv.width,cv.height);gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   const view=[zoom.k,zoom.x,zoom.y];
-  const rain=side=>{ // лепестки летят перед экраном и вместе с букетом не растут
+  const rain=side=>{
     gl.useProgram(fall.p);bind(fall,'img',fallTex,1);bind(fall,'atlas',atlasTex,0);
-    gl.uniform4f(fall.u.box,...clip(0,0,gc*cw,gr*ch));gl.uniform3f(fall.u.view,1,0,0);gl.uniform2f(fall.u.grid,gc,gr);
+    gl.uniform4f(fall.u.box,...clip(0,0,gc*cw,gr*ch));gl.uniform3f(fall.u.view,1,0,0);gl.uniform2f(fall.u.grid,gc,gr);gl.uniform2f(fall.u.texel,.5/L.gc,1/L.gr);
     gl.uniform1f(fall.u.cell,ch);gl.uniform1f(fall.u.asp,cw/ch);gl.uniform1f(fall.u.side,side);gl.uniform1f(fall.u.alpha,calm?1:min(1,time));quad(fall);
   };
   const band=half=>{ // половина ленты: 0 — ближняя, 1 — дальняя
