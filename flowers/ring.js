@@ -84,8 +84,8 @@ const LETTER=`
       return min(mix(b,f,mix(.62,k,near))*mix(.97,mix(.68,1.,seam),near),1.);
     }`;
 const BOX=`attribute vec2 q;uniform vec4 box;uniform vec3 view;varying vec2 U;void main(){U=q;gl_Position=vec4((box.xy+q*box.zw)*view.x+view.yz,0.,1.);}`;
-let scene,show,petals,fall,halo,nearest,average,ink,bright,smear,words3,core,loop;
-let storeV,storeI,sentN=0,sentM=0,looseBuf,quadBuf,wordBuf,wordIdx,coreBuf,coreIdx,loopBuf,atlasTex,wordTex,fallTex,fallFbo,heartTex,loopTex,atlas;
+let scene,show,petals,fall,halo,nearest,average,ink,bright,smear,words3,loop;
+let storeV,storeI,sentN=0,sentM=0,looseBuf,quadBuf,wordBuf,wordIdx,loopBuf,atlasTex,wordTex,fallTex,fallFbo,heartTex,loopTex,atlas;
 function texture(f=gl.LINEAR){
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,f],[gl.TEXTURE_MAG_FILTER,f],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
@@ -286,20 +286,16 @@ function setup(){
     vec3 R(vec3 v){float x=v.x*rot.x+v.z*rot.y,z=v.z*rot.x-v.x*rot.y,y=v.y*rot.z-z*rot.w;return vec3(x*cos(tilt)-y*sin(tilt),x*sin(tilt)+y*cos(tilt),v.y*rot.w+z*rot.z);}
     vec4 lens(vec3 q){float d=(4.6-q.z)/4.6;return vec4(put.xy*d+q.xy*put.zw,-q.z*.3*d,d);}`;
   words3=program(`
-    attribute vec3 p,n,d,off,c,k;uniform float T;varying vec4 S;varying vec2 V;${TURN}
+    attribute vec3 p,n,d,off,c,k;uniform float T,side;varying vec4 S;varying vec2 V;${TURN}
     void main(){
       float e=1.-pow(1.-clamp((T-k.z)/2.,0.,1.),4.);
       vec3 q=R(p+d+off*(1.-e)),m=R(n),o=R(p);
-      float face=dot(m,normalize(vec3(-o.xy,4.6-o.z)));
+      float face=dot(m,normalize(vec3(-o.xy,4.6-o.z)))*side;
       float light=max(0.,dot(m,vec3(-.3,.42,.86)));
-      S=vec4(c,min(1.,.42+.78*light)*clamp(face*6.,0.,1.)*min(1.,e*1.6));V=k.xy;
+      S=vec4(side>0.?c*1.08:c*.62,(side>0.?min(1.,.66+.6*light):.24)*clamp(face*6.,0.,1.)*min(1.,e*1.6));V=k.xy;
       gl_Position=face<.02?vec4(9.,9.,9.,1.):lens(q);
     }`,`varying vec4 S;varying vec2 V;uniform sampler2D img;uniform float alpha;
     void main(){float a=texture2D(img,V).a*S.a*alpha;if(a<.01)discard;gl_FragColor=vec4(S.rgb*a,a);}`);
-  core=program(`attribute vec3 p,n;varying vec3 G;${TURN}
-    void main(){vec3 q=R(p),m=R(n);G=vec3(dot(m,normalize(vec3(-q.xy,4.6-q.z))),dot(m,vec3(-.3,.42,.86)),q.y);gl_Position=lens(q);}`,`
-    varying vec3 G;uniform float alpha;
-    void main(){float e=smoothstep(0.,.3,G.x);vec3 c=mix(vec3(.2,.02,.08),vec3(.58,.07,.22),.25+.75*max(0.,G.y));gl_FragColor=vec4(c*(.55+.45*e),1.)*.93*alpha;}`);
   // --- атласная лента, на которой держатся букеты ---
   loop=program(`attribute vec2 q;uniform vec4 oval;uniform vec3 view;uniform vec2 px,wide;uniform float spin,time,times;varying vec3 G;varying vec2 V;
     void main(){
@@ -356,35 +352,25 @@ function makeHeart(){
       v.push(...t.p,...t.n,...[0,1,2].map(i=>t.r[i]*a*h+t.up[i]*e*SIZE/2),...w.off,...colors[w.id%5],(s.x+s.w*(t.i+(a+1)/2)/t.of)/wide,(s.y+SH*(1-(e+1)/2))/c.height,w.delay);
     idx.push(b,b+1,b+2,b+1,b+3,b+2);
   }});
-  const nu=72,nv=48,tri=[];for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i;tri.push(a,a+1,a+nu+1,a+1,a+nu+2,a+nu+1)}
   // надпись на ленте
   const l=document.createElement('canvas');l.width=2048;l.height=64;const q=l.getContext('2d');q.font='800 40px Nunito,system-ui,sans-serif';q.fillStyle='#fff';q.textBaseline='middle';
   const line=LOVE.map(t=>t.replace('♥','♥\uFE0E')).join('  ')+'  ';q.scale(2048/q.measureText(line).width,1);q.fillText(line,0,34);
-  heart={v:new Float32Array(v),idx:new Uint32Array(idx),solid:new Float32Array(Heart.solid(nu,nv,.075)),tri:new Uint32Array(tri),c,l,T:0,yaw:-.5,pitch:.08,vy:0,rest:0,held:false};
+  heart={v:new Float32Array(v),idx:new Uint32Array(idx),c,l,T:0,yaw:-.5,pitch:.08,vy:0,rest:0,held:false};
   heartToGpu();
 }
 function heartToGpu(){
-  wordBuf=buffer(heart.v);wordIdx=buffer(heart.idx,gl.ELEMENT_ARRAY_BUFFER);coreBuf=buffer(heart.solid);coreIdx=buffer(heart.tri,gl.ELEMENT_ARRAY_BUFFER);
+  wordBuf=buffer(heart.v);wordIdx=buffer(heart.idx,gl.ELEMENT_ARRAY_BUFFER);
   heartTex=texture();gl.texImage2D(gl.TEXTURE_2D,0,gl.ALPHA,gl.ALPHA,gl.UNSIGNED_BYTE,heart.c);smoothTex();
   loopTex=texture();gl.texImage2D(gl.TEXTURE_2D,0,gl.ALPHA,gl.ALPHA,gl.UNSIGNED_BYTE,heart.l);smoothTex();gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
 }
 const LEAN=-.12; // сердце чуть наклонено набок
 function drawHeart(x,y,s,alpha){
-  const h=heart;gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
-  for(const pr of [core,words3]){
-    gl.useProgram(pr.p);gl.uniform4f(pr.u.rot,cos(h.yaw),sin(h.yaw),cos(h.pitch),sin(h.pitch));gl.uniform1f(pr.u.tilt,LEAN);
-    gl.uniform4f(pr.u.put,(x/W*2-1)*zoom.k+zoom.x,(1-y/H*2)*zoom.k+zoom.y,s/W*2*zoom.k,s/H*2*zoom.k);
-    if(pr===core){
-      gl.uniform1f(core.u.alpha,alpha*smooth(.9,2.6,h.T));attrs(core,coreBuf,24,[['p',3,0],['n',3,12]]);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,coreIdx);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);
-      gl.drawElements(gl.TRIANGLES,h.tri.length,gl.UNSIGNED_INT,0);gl.disable(gl.CULL_FACE);
-    }else{
-      gl.uniform1f(pr.u.T,h.T);gl.uniform1f(pr.u.alpha,alpha);bind(pr,'img',heartTex,0);
-      attrs(pr,wordBuf,72,[['p',3,0],['n',3,12],['d',3,24],['off',3,36],['c',3,48],['k',3,60]]);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,wordIdx);gl.depthMask(false);gl.drawElements(gl.TRIANGLES,h.idx.length,gl.UNSIGNED_INT,0);gl.depthMask(true);
-    }
-  }
-  gl.disable(gl.DEPTH_TEST);
+  const h=heart,pr=words3;gl.useProgram(pr.p);
+  gl.uniform4f(pr.u.rot,cos(h.yaw),sin(h.yaw),cos(h.pitch),sin(h.pitch));gl.uniform1f(pr.u.tilt,LEAN);
+  gl.uniform4f(pr.u.put,(x/W*2-1)*zoom.k+zoom.x,(1-y/H*2)*zoom.k+zoom.y,s/W*2*zoom.k,s/H*2*zoom.k);
+  gl.uniform1f(pr.u.T,h.T);gl.uniform1f(pr.u.alpha,alpha);bind(pr,'img',heartTex,0);
+  attrs(pr,wordBuf,72,[['p',3,0],['n',3,12],['d',3,24],['off',3,36],['c',3,48],['k',3,60]]);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,wordIdx);
+  for(const side of [-1,1]){gl.uniform1f(pr.u.side,side);gl.drawElements(gl.TRIANGLES,h.idx.length,gl.UNSIGNED_INT,0)} // сначала дальняя стенка
 }
 
 /* ---------- букет → буквы ---------- */

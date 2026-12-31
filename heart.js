@@ -255,16 +255,5 @@ function lay(lens){
   }
   return words;
 }
-// Гладкое тело чуть меньше самого сердца: закрывает то, что за ним. Точки по три числа, u — вокруг, v — сверху вниз
-function solid(nu,nv,inset){
-  const out=[];
-  for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){
-    const a=i/nu*2*Math.PI,b=j/nv*Math.PI,d=[Math.sin(b)*Math.cos(a),Math.cos(b),Math.sin(b)*Math.sin(a)];
-    let lo=0,hi=2;for(let k=0;k<18;k++){const m=(lo+hi)/2;F(...d.map(v=>v*m))<0?lo=m:hi=m}
-    const p=d.map(v=>v*lo),n=normal(...p);out.push(...p.map((v,k)=>v-n[k]*inset),...n);
-  }
-  return out;
-}
-
-return {PHRASES,COLORS,SIZE,F,lay,solid};
+return {PHRASES,COLORS,SIZE,F,lay};
 })();
