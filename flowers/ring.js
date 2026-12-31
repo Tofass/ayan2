@@ -100,7 +100,7 @@ const LETTER=`
     }`;
 const BOX=`attribute vec2 q;uniform vec4 box;uniform vec3 view;varying vec2 U;void main(){U=q;gl_Position=vec4((box.xy+q*box.zw)*view.x+view.yz,0.,1.);}`;
 let scene,show,petals,fall,halo,nearest,average,ink,bright,smear,words3,loop,glow;
-let storeV,storeI,sentN=0,sentM=0,looseBuf,quadBuf,wordBuf,wordIdx,loopBuf,atlasTex,wordTex,fallTex,fallFbo,heartTex,loopTex,atlas;
+let storeV,storeI,sentN=0,sentM=0,looseBuf,quadBuf,wordBuf,wordIdx,loopBuf,atlasTex,wordTex,fallTex,fallFbo,heartTex,atlas;
 function texture(f=gl.LINEAR){
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,f],[gl.TEXTURE_MAG_FILTER,f],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
@@ -314,22 +314,41 @@ function setup(){
       gl_Position=face<.02?vec4(9.,9.,9.,1.):lens(q);
     }`,`varying vec4 S;varying vec2 V;uniform sampler2D img;uniform float alpha;
     void main(){float a=texture2D(img,V).a*S.a*alpha;if(a<.01)discard;gl_FragColor=vec4(S.rgb*a,a);}`);
-  // --- атласная лента, на которой держатся букеты ---
-  loop=program(`attribute vec2 q;uniform vec4 oval;uniform vec3 view;uniform vec2 px,wide;uniform float spin,time,times;varying vec3 G;varying vec2 V;
+  // --- гирлянда, на которой держатся букеты: две нити из букв обвивают друг друга, между ними огоньки ---
+  // m: место на круге, вид (−1 и 1 — нити, 2 — огонёк, 3 — пылинка), буква спереди, буква сзади
+  // n: сдвиг поперёк и вдоль, размер, своя фаза
+  loop=program(`attribute vec2 q;attribute vec4 m,n;uniform vec4 oval;uniform vec3 view;uniform vec2 px;uniform float spin,time,size,arc[33];varying vec2 V;varying vec4 S;varying float K;
+    vec2 line(float a,float side){
+      float u=cos(a),s=1./(1.+.45*(1.-u)),z=pow(s,.7)*size;
+      vec2 t=normalize(vec2(oval.z*(u*sqrt(s)-.225*sin(a)*sin(a)*s*sqrt(s)),-oval.w*sin(a)));
+      return vec2(oval.z*sin(a)*sqrt(s),oval.w*u)+vec2(t.y,-t.x)*z*side*.17*sin((a-spin)*10.);
+    }
     void main(){
-      float a=q.x*6.28318,u=cos(a),s=1./(1.+.45*(1.-u)),w=(q.y-.5);
-      vec2 k=vec2(oval.z*sin(a)*sqrt(s),oval.w*u)*(1.+w*wide.x)+vec2(0.,wide.y*s*sin(a*3.+time*.7));
-      V=vec2((q.x-spin/6.28318)*times,q.y);G=vec3(u,w,a-spin);
-      gl_Position=vec4(((oval.xy+k)*px*vec2(1.,-1.)+vec2(-1.,1.))*view.x+view.yz,0.,1.);
-    }`,`varying vec3 G;varying vec2 V;uniform sampler2D img;uniform float alpha;
+      float f=fract(m.x+spin/6.28318),g=(f<.5?f:1.-f)*64.,i=min(floor(g),31.);int j=int(i);
+      float b=mix(arc[j],arc[j+1],g-i),a=f<.5?b:-b,u=cos(a),s=1./(1.+.45*(1.-u)),z=pow(s,.7)*size;
+      float lamp=step(1.5,m.y),side=lamp>.5?(m.y>2.5?0.:sign(n.x)):m.y;
+      vec2 p=line(a,side),t=normalize(line(a+.004,side)-p)*(u<0.?-1.:1.),o=vec2(t.y,-t.x);
+      // вокруг нитей медленно кружит золотая пыль
+      if(m.y>2.5)p+=z*(o*n.x+t*n.y)+z*.05*vec2(sin(time*.7+n.w),cos(time*.6+n.w*1.7));
+      vec2 c=(q-.5)*n.z*z;p+=lamp>.5?c*2.:t*c.x*.6-o*c.y;
+      float over=.5+.5*side*cos((a-spin)*10.),far=mix(.4,1.,.5+.5*u);
+      float beat=.55+.45*sin(time*(.8+.5*fract(n.w*3.7))+n.w);
+      K=m.y;S=vec4(mix(vec3(1.,.66,.3),vec3(1.,.9,.68),lamp>.5?fract(n.w*1.3):over),far*(lamp>.5?beat:mix(.62,1.,over)));
+      float gi=u>0.?m.z:m.w;if(lamp<.5&&gi==HEARTS)S.rgb=vec3(1.,.3,.26);
+      V=lamp>.5?q*2.-1.:(vec2(mod(gi,16.),floor(gi/16.))*64.+vec2(14.,2.)+q*vec2(36.,60.))/1024.;
+      gl_Position=vec4(((oval.xy+p)*px*vec2(1.,-1.)+vec2(-1.,1.))*view.x+view.yz,0.,1.);
+    }`.replace('HEARTS',codeOf.get('♥')+'.'),`varying vec2 V;varying vec4 S;varying float K;uniform sampler2D img;uniform float alpha;
     void main(){
-      float t=texture2D(img,V).a,f=.5+.5*sin(G.z*9.+G.y*2.),e=smoothstep(.5,.42,abs(G.y));
-      vec3 c=mix(vec3(.42,.06,.17),vec3(.86,.25,.42),.25+.6*f*f);c=mix(c,vec3(1.,.72,.76),smoothstep(.36,.42,abs(G.y))*.7);
-      c=mix(c,vec3(1.,.95,.92),t);gl_FragColor=vec4(c*mix(.42,1.,.5+.5*G.x),1.)*alpha*e;
+      if(K>1.5){ // огонёк: яркая середина, мягкое сияние и тонкие лучики
+        float d=length(V),k=max(0.,1.-d);vec2 w=abs(V);
+        float g=K>2.5?k*k:exp(-d*d*90.)+.2*k*k*k+.4*k*(exp(-w.x*34.)*exp(-w.y*5.)+exp(-w.y*34.)*exp(-w.x*5.));
+        gl_FragColor=vec4(mix(S.rgb,vec3(1.,.97,.9),exp(-d*d*60.))*g*S.a*alpha,0.);return;
+      }
+      float a=texture2D(img,V).r*S.a*alpha;gl_FragColor=vec4(S.rgb*a,a);
     }`);
   storeV=storeI=null;sentN=sentM=0;
   looseBuf=buffer(new Float32Array(loose));quadBuf=buffer(new Float32Array([0,0,1,0,0,1,1,1]));
-  const strip=[];for(let i=0;i<=160;i++)strip.push(i/160,0,i/160,1);loopBuf=buffer(new Float32Array(strip));
+  loopBuf=gl.createBuffer();
   atlasTex=texture();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas.c);sharp&&smoothTex();
   wordTex=texture(gl.NEAREST);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,64,ROWS,0,gl.RGBA,gl.UNSIGNED_BYTE,phrases);
   fallTex=texture();fallFbo=gl.createFramebuffer();
@@ -370,16 +389,12 @@ function makeHeart(){
       v.push(...t.p,...t.n,...[0,1,2].map(i=>t.r[i]*a*h+t.up[i]*e*SIZE/2),...w.off,...colors[w.id%5],(s.x+s.w*(t.i+(a+1)/2)/t.of)/wide,(s.y+SH*(1-(e+1)/2))/c.height,w.delay);
     idx.push(b,b+1,b+2,b+1,b+3,b+2);
   }});
-  // надпись на ленте
-  const l=document.createElement('canvas');l.width=2048;l.height=64;const q=l.getContext('2d');q.font='800 40px Nunito,system-ui,sans-serif';q.fillStyle='#fff';q.textBaseline='middle';
-  const line=LOVE.map(t=>t.replace('♥','♥\uFE0E')).join('  ')+'  ';q.scale(2048/q.measureText(line).width,1);q.fillText(line,0,34);
-  heart={v:new Float32Array(v),idx:new Uint32Array(idx),c,l,T:0,yaw:-.5,pitch:.08,vy:0,rest:0,held:false};
+  heart={v:new Float32Array(v),idx:new Uint32Array(idx),c,T:0,yaw:-.5,pitch:.08,vy:0,rest:0,held:false};
   heartToGpu();
 }
 function heartToGpu(){
   wordBuf=buffer(heart.v);wordIdx=buffer(heart.idx,gl.ELEMENT_ARRAY_BUFFER);
   heartTex=texture();gl.texImage2D(gl.TEXTURE_2D,0,gl.ALPHA,gl.ALPHA,gl.UNSIGNED_BYTE,heart.c);smoothTex();
-  loopTex=texture();gl.texImage2D(gl.TEXTURE_2D,0,gl.ALPHA,gl.ALPHA,gl.UNSIGNED_BYTE,heart.l);smoothTex();gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
 }
 const LEAN=-.12; // сердце чуть наклонено набок
 function drawHeart(x,y,s,alpha){
@@ -465,6 +480,24 @@ function unwrap(){ // открыть коробку
   cv.style.cursor='';cv.setAttribute('aria-label','Лента из десяти букетов вокруг сердца из слов');
 }
 
+/* ---------- гирлянда ---------- */
+const chain={n:0,arc:new Float32Array(33)};
+function string(){ // расставить буквы ровно по длине круга; число букв кратно длине надписи
+  const {A,B}=L,M=1024,sum=[0],scale=a=>1/(1+.45*(1-cos(a))),at=a=>[A*sin(a)*sqrt(scale(a)),B*cos(a)];
+  for(let i=1;i<=M;i++){const a=i*PI/M,p=at(a),q=at(a-PI/M);sum.push(sum[i-1]+hypot(p[0]-q[0],p[1]-q[1])/pow(scale(a),.7))}
+  for(let j=0,i=0;j<=32;j++){while(i<M&&sum[i]<sum[M]*j/32)i++;chain.arc[j]=i*PI/M}
+  const high=L.string=max(L.u,68),tall=.155,around=2*sum[M]/high,v=[];
+  const add=(...a)=>{for(const [x,y] of [[0,0],[1,0],[0,1],[1,0],[1,1],[0,1]])v.push(x,y,...a)};
+  let keep=seed;seed=77;
+  [LOVE,[2,0,3,1].map(i=>LOVE[i])].forEach((set,k)=>{
+    const text=[...set.join(' ')+' '].map(c=>codeOf.get(c)),len=text.length,n=max(1,round(around/(tall*.64)/len))*len;
+    for(let i=0;i<n;i++)add((i+.5)/n,k*2-1,text[i%len],text[(n-1-i)%len],0,0,tall,0);
+  });
+  const lamps=round(around/.62);for(let i=0;i<lamps;i++)add((i+.3+.4*rnd())/lamps,2,0,0,i%2*2-1,0,.34+.3*rnd(),rnd()*6.28);
+  const dust=round(around*26);for(let i=0;i<dust;i++)add(rnd(),3,0,0,.62*(rnd()+rnd()+rnd()-1.5),0,.022+.05*pow(rnd(),3),rnd()*6.28);
+  seed=keep;chain.n=v.length/10;gl.bindBuffer(gl.ARRAY_BUFFER,loopBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);
+}
+
 /* ---------- раскладка на экране ---------- */
 let W,H,D,L={}; // L — где лента и сердце; fu и big — размер, при котором букет или сердце занимают весь экран
 const beside=1/1.45,behind=1/1.9; // размер букета сбоку и сзади
@@ -475,7 +508,7 @@ function resize(){
   const u=min(W/5.9,H/8.7),room=(H-20-1.8*u*(1+behind))/2,A=min((W/2-.84*u)/sqrt(beside),room*3.1),B=min(room,A*1.75);
   const y=H/2-.9*u*(1-behind),gap=2*B-1.8*u*(1+behind);
   L={u,A,B,x:W/2,y,hs:min((A*sqrt(beside)-.62*u-2)/1.17,gap/2.3,W/3),fu:min(W/2.5,H/4),big:min(W/2.6,H/2.9)};
-  L.hy=y-.9*u*(1-behind)+.13*L.hs;
+  L.hy=y-.9*u*(1-behind)+.13*L.hs;string();
   // подробная сетка: в полный рост буква занимает целое число пикселей экрана
   const px=L.fu*D,ch=max(5,round(px*VH/250)),cw=max(3,round(ch*.62)),fall=max(5,round(px*2.4/165),Math.ceil(cv.width/620));
   L.fall=[max(3,round(fall*.62)),fall];
@@ -593,14 +626,12 @@ function frame(now){
     gl.uniform4f(fall.u.box,...clip(0,0,gc*cw,gr*ch));gl.uniform3f(fall.u.view,1,0,0);gl.uniform2f(fall.u.grid,gc,gr);gl.uniform2f(fall.u.texel,.5/L.gc,1/L.gr);
     gl.uniform1f(fall.u.cell,ch);gl.uniform1f(fall.u.asp,cw/ch);gl.uniform1f(fall.u.side,side);gl.uniform1f(fall.u.alpha,1);quad(fall);
   };
-  const band=half=>{ // половина ленты: 0 — ближняя, 1 — дальняя
-    const e=1-pow(1-clamp((party-.9)/1.5),3);if(!heart||away>.98||!e)return;
-    gl.useProgram(loop.p);bind(loop,'img',loopTex,0);gl.uniform3f(loop.u.view,...view);
-    gl.uniform4f(loop.u.oval,L.gx+(L.x-L.gx)*e,L.gy+(L.y-L.gy)*e,L.A*e,L.B*e);gl.uniform2f(loop.u.px,2/W,2/H);gl.uniform2f(loop.u.wide,clamp(L.u*.36/min(L.A,L.B),.05,.13),L.u*.05);
-    gl.uniform1f(loop.u.spin,belt.a+whirl());gl.uniform1f(loop.u.time,calm?0:time);gl.uniform1f(loop.u.alpha,(1-away)*stage3(.9,1.6));
-    gl.uniform1f(loop.u.times,max(2,round(PI*(L.A+L.B)/(L.u*.36*24))));
-    attrs(loop,loopBuf,8,[['q',2,0]]);
-    if(half)gl.drawArrays(gl.TRIANGLE_STRIP,80,162);else{gl.drawArrays(gl.TRIANGLE_STRIP,0,82);gl.drawArrays(gl.TRIANGLE_STRIP,240,82)}
+  const garland=()=>{
+    const e=1-pow(1-clamp((party-.9)/1.5),3);if(away>.98||!e)return;
+    gl.useProgram(loop.p);bind(loop,'img',atlasTex,0);gl.uniform3f(loop.u.view,...view);gl.uniform2f(loop.u.px,2/W,2/H);
+    gl.uniform4f(loop.u.oval,L.gx+(L.x-L.gx)*e,L.gy+(L.y-L.gy)*e,L.A*e,L.B*e);gl.uniform1f(loop.u.size,L.string*(.3+.7*e));gl.uniform1fv(loop.u.arc,chain.arc);
+    gl.uniform1f(loop.u.spin,(belt.a+whirl())%(2*PI));gl.uniform1f(loop.u.time,calm?0:time);gl.uniform1f(loop.u.alpha,(1-away)*stage3(.9,1.6));
+    attrs(loop,loopBuf,40,[['q',2,0],['m',4,8],['n',4,24]]);gl.drawArrays(gl.TRIANGLES,0,chain.n);
   };
   const put=o=>{
     const near=o===main&&o.staged,f=near?stage:o,g=near?stage:slot;if(!o.ready||o.alpha<.01||!(near||o.shown))return;
@@ -628,7 +659,7 @@ function frame(now){
     gl.uniform1f(show.u.melt,stage3(1.3,2.4)*1.01);gl.uniform1f(show.u.alpha,smooth(0,.7,calm?9:time));gl.uniform1f(show.u.light,1);quad(show);
     shine(L.gx,L.gy,g*2.6,g*2.6,.95*stage3(.3,.85)*(1-stage3(1.1,2.6)));
   }
-  rain(0);band(1);band(0); // букеты висят перед лентой
+  rain(0);garland(); // букеты висят перед гирляндой
   for(const o of order)if(o.z<0)put(o);
   if(heart&&party>1)beat(dt,time,bloom);
   for(const o of order)if(o.z>=0)put(o);
@@ -761,7 +792,7 @@ if(gl){
   fit();addEventListener('resize',fit);
   if(first>=0){if(first<N)belt.a=-first*2*PI/N;whole(first)}
   requestAnimationFrame(frame);
-  // сердцу и надписи на ленте нужен шрифт; ждём его не дольше двух секунд
-  const text=Heart.PHRASES.map(p=>p[0]).join('')+LOVE.join('');
+  // сердцу нужен шрифт; ждём его не дольше двух секунд
+  const text=Heart.PHRASES.map(p=>p[0]).join('');
   Promise.race([document.fonts.load('800 37px Nunito',text),new Promise(r=>setTimeout(r,2000))]).catch(()=>{}).then(()=>setTimeout(makeHeart,60));
 }else document.body.insertAdjacentHTML('beforeend','<p class="sorry">Этот браузер не показывает 3D. Открой страницу в Chrome или Safari.</p>');
