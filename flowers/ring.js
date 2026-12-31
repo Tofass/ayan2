@@ -505,7 +505,8 @@ function resize(){
   D=clamp(devicePixelRatio||1,2,3);W=innerWidth;H=innerHeight;
   cv.width=round(W*D);cv.height=round(H*D);
   // спереди букеты крупнее, сзади мельче и выше; между ними остаётся место сердцу
-  const u=min(W/5.9,H/8.7),room=(H-20-1.8*u*(1+behind))/2,A=min((W/2-.84*u)/sqrt(beside),room*3.1),B=min(room,A*1.75);
+  // на узком экране круг не вытягивается вверх, а остаётся круглым
+  const u=min(W/8,H/8.7),room=(H-20-1.8*u*(1+behind))/2,A=min((W/2-.84*u)/sqrt(beside),room*3.1),B=min(room,A*.87);
   const y=H/2-.9*u*(1-behind),gap=2*B-1.8*u*(1+behind);
   L={u,A,B,x:W/2,y,hs:min((A*sqrt(beside)-.62*u-2)/1.17,gap/2.3,W/3),fu:min(W/2.5,H/4),big:min(W/2.6,H/2.9)};
   L.hy=y-.9*u*(1-behind)+.13*L.hs;string();
