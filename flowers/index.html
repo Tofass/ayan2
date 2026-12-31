@@ -47,6 +47,10 @@ h1{font:20px/1.3 "Press Start 2P",monospace;margin:0;min-height:20px}
 .near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
 .near h1,.near .cap a{visibility:hidden}
 .near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
+.near h1,.near .cap a{visibility:hidden}
+.near .hint{text-shadow:0 0 6px #000,0 0 3px #000}
 :focus-visible{outline:3px solid #ffb3a7}
 </style>
 </head>
@@ -266,12 +270,35 @@ function build(){
   ball([0,-.94,.36],.082,mix(L2,L1,.75),14,10);
 }
 build();
+/* ---------- падающие лепестки ---------- */
+// Каждый — изогнутый лоскут со своей осью вращения. Летят по бокам, каждый четвёртый перед букетом.
+const PETALS=32,FRONT=PETALS/4,loose=[];let backCount=0;
+function loosePetals(){
+  const kinds=[TUL_P,ROSE_R,TUL_P,MUM_P,ROSE_W],nu=6,nv=8;
+  for(let q=0;q<PETALS;q++){
+    const i=q<PETALS-FRONT?floor(q*4/3)+1:(q-PETALS+FRONT)*4,near=q>=PETALS-FRONT; // сначала дальние, потом ближние
+    if(q===PETALS-FRONT)backCount=loose.length/17;
+    const [edge,body,deep]=kinds[floor(rnd()*kinds.length)],twist=.5*(rnd()-.5),cup=.2+.14*rnd();
+    const home=(i%2?1:-1)*pow(.16+.84*rnd(),.6),phase=i*.618%1,size=(.115+.055*rnd())*(near?1.3:1),axis=norm([rnd()-.5,rnd()-.5,rnd()-.5]);
+    const a=[home,phase,size,near?1.36:1],b=[...axis.map(x=>x*(1.7+1.2*rnd())*(rnd()<.5?-1:1)),rnd()*2*PI];
+    const f=(u,v)=>{const w=.43*pow(sin(PI*(.07+.85*pow(v,.85))),.8),t=twist*(v-.5);
+      return [w*u,(v-.5)*(1-.1*u*u),cup*u*u-.5*cup*pow(2*v-1,2)+t*u]};
+    const put=(u,v)=>{
+      const e=.02,n=norm(cross(f(u+e,v).map((x,k)=>x-f(u-e,v)[k]),f(u,min(1,v+e)).map((x,k)=>x-f(u,max(0,v-e))[k])));
+      const c=mix(mix(deep,body,smooth(0,.4,v)),edge,.75*max(u*u*smooth(.2,.6,v),smooth(.8,1,v)));
+      loose.push(...f(u,v),...n,...c,...a,...b);
+    };
+    for(let y=0;y<nv;y++)for(let x=0;x<nu;x++)for(const [i,j] of [[0,0],[1,0],[0,1],[1,0],[1,1],[0,1]])put((x+i)/nu*2-1,(y+j)/nv);
+  }
+}
+loosePetals();
 const mesh=new Float32Array(verts),tri=new Uint32Array(index);verts.length=index.length=0;
 
 /* ---------- буквы ---------- */
 // Иероглиф занимает две клетки: «愛0» — левая половина, «愛1» — правая
 const split=w=>[...w].flatMap(c=>/[\u3040-\u9fff\uac00-\ud7af]/.test(c)?[c+'0',c+'1']:[c]);
-const glyphs=[...new Set([...WORDS.flatMap(split),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
+const FALL='люблю♥'; // надпись на летящих лепестках: первые ячейки атласа подряд
+const glyphs=[...FALL,...new Set([...WORDS.flatMap(split),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
 const phrases=WORDS.map(w=>split(w).map(c=>codeOf.get(c)));
 const SX=3,SY=5; // проб сцены на одну букву
 function drawAtlas(){
@@ -308,8 +335,17 @@ function program(vs,fs){
   const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n)}
   return {p,u,a:n=>gl.getAttribLocation(p,n)};
 }
-let scene,tiles,dust,halo,meshBuf,triBuf,cellBuf,dustBuf,quadBuf,atlasTex,glowTex,atlas,count=0,maxPoint=64;
-const DUST=60;
+const LETTER=`
+    varying vec4 F;varying vec3 B;varying vec2 A;uniform sampler2D atlas;uniform float asp;
+    void main(){
+      vec2 q=vec2((gl_PointCoord.x-.5)/asp+.5,gl_PointCoord.y);
+      float ink=texture2D(atlas,(A+vec2(14.,2.)+clamp(q,0.,1.)*vec2(36.,60.))/1024.).r;
+      if(q.x<0.||q.x>1.||F.a<.01)discard;
+      float seam=smoothstep(0.,.11,min(min(q.x,1.-q.x)*asp,min(q.y,1.-q.y)));
+      vec3 c=mix(B,F.rgb,ink)*mix(.68,1.,seam);
+      gl_FragColor=vec4(min(c,1.)*F.a,F.a);
+    }`;
+let scene,tiles,petals,fall,halo,meshBuf,triBuf,cellBuf,looseBuf,gridBuf,quadBuf,atlasTex,glowTex,fallTex,fallFbo,atlas,count=0,maxPoint=64;
 function texture(){
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
@@ -344,9 +380,30 @@ function setup(){
       c+=vec3(1.,.95,.88)*s*M.x*(.35+.65*sun);
       gl_FragColor=vec4(c*.66,1.); // запас по яркости, вернём при выпечке
     }`);
+  // лепесток: падает ровно, качается из стороны в сторону и кувыркается
+  petals=program(`
+    attribute vec3 p,n,c;attribute vec4 a,b;
+    uniform vec4 area;uniform vec2 toClip,cap;uniform float time;varying vec3 N,C;
+    vec3 turn(vec3 v,vec3 k,float t){return v*cos(t)+cross(k,v)*sin(t)+k*dot(k,v)*(1.-cos(t));}
+    void main(){
+      float l=fract(a.y+time*.37*a.w/area.z),w=1.05+.45*fract(a.y*7.3);
+      vec2 o=vec2(a.x*area.x+.13*a.w*sin(time*w+b.w),area.y-area.z*l);
+      // над подписью лепесток тает, чтобы не мешать читать
+      float s=a.z*(1.-(1.-smoothstep(cap.x,cap.x+.2,abs(o.x)))*smoothstep(cap.y+.35,cap.y+.05,o.y));
+      float t=length(b.xyz);vec3 k=b.xyz/t;
+      N=turn(n,k,t*time+b.w);C=c;
+      gl_Position=vec4((o+turn(p,k,t*time+b.w).xy*s)*toClip+vec2(0.,area.w),0.,1.);
+    }`,`
+    varying vec3 N,C;
+    void main(){
+      vec3 n=normalize(N);if(n.z<0.)n=-n;
+      float k=dot(n,normalize(vec3(-.56,.6,.56))),d=max(0.,(k+.25)/1.25);
+      vec3 c=C*(vec3(.5,.44,.44)+vec3(.86,.83,.79)*d+vec3(.5,.38,.32)*max(0.,-k));
+      gl_FragColor=vec4(min(c*vec3(1.,.93,.88),1.),1.);
+    }`);
   tiles=program(`
     attribute vec2 cell;attribute vec3 fg,bg;attribute float gi;
-    uniform vec4 box;uniform vec2 grid,res;uniform vec3 ptr,view;uniform float size,T,time;
+    uniform vec4 box;uniform vec2 grid;uniform vec3 view;uniform float size,T,time;
     varying vec4 F;varying vec3 B;varying vec2 A;
     float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
     void main(){
@@ -357,9 +414,6 @@ function setup(){
       vec2 p=box.xy+uv*box.zw;
       float g=1.-e,ang=b*6.283+g*2.5;
       p+=vec2(cos(ang),sin(ang)*.8+.35)*g*(.5+1.3*c);
-      // буквы разбегаются от пальца
-      vec2 d=(p-ptr.xy)*res;float far=length(d)+.001;
-      p+=d/far*ptr.z*exp(-far*far/3600.)*46./res;
       // пробегающий блик и редкие искры
       float live=step(.001,time);
       float sheen=.24*exp(-pow(fract(time*.12)*3.2-.9-uv.x*.7-(1.-uv.y)*.7+(a-.5)*.1,2.)*90.)*live;
@@ -367,27 +421,20 @@ function setup(){
       F=vec4(fg*(1.+sheen)+tw*.6,min(1.,e*3.));B=bg*(1.+sheen)+tw*.35;
       A=vec2(mod(gi,16.),floor(gi/16.))*64.;
       gl_Position=vec4(p*view.x+view.yz,0.,1.);gl_PointSize=size*view.x*(1.+g*1.2*c);
-    }`,`
-    varying vec4 F;varying vec3 B;varying vec2 A;uniform sampler2D atlas;uniform float asp;
+    }`,LETTER);
+  // те же буквы, но цвет берётся из маленькой картинки с лепестками
+  fall=program(`
+    attribute vec2 cell;uniform sampler2D img;
+    uniform vec4 box;uniform vec2 grid;uniform vec3 view;uniform float size,side,show;
+    varying vec4 F;varying vec3 B;varying vec2 A;
     void main(){
-      vec2 q=vec2((gl_PointCoord.x-.5)/asp+.5,gl_PointCoord.y);
-      float ink=texture2D(atlas,(A+vec2(14.,2.)+clamp(q,0.,1.)*vec2(36.,60.))/1024.).r;
-      if(q.x<0.||q.x>1.||F.a<.01)discard;
-      float seam=smoothstep(0.,.11,min(min(q.x,1.-q.x)*asp,min(q.y,1.-q.y)));
-      vec3 c=mix(B,F.rgb,ink)*mix(.68,1.,seam);
-      gl_FragColor=vec4(min(c,1.)*F.a,F.a);
-    }`);
-  dust=program(`
-    attribute vec4 s;uniform float time,size,show;uniform vec3 view;varying vec4 K;
-    void main(){
-      float t=time*(.03+.04*s.z)+s.w,f=fract(t),y=1.05-f*1.45;
-      float x=(s.x*2.-1.)*1.05+sin(time*.5+s.w*30.)*.05;
-      gl_Position=vec4(vec2(x,y)*view.x+view.yz,0.,1.);gl_PointSize=size*(.8+1.*s.y)*view.x;
-      vec3 c=s.z<.45?vec3(.95,.48,.58):s.z<.7?vec3(.98,.86,.8):vec3(.85,.14,.2);
-      K=vec4(c*(.7+.3*sin(time*2.+s.w*50.)),show*(.7+.3*s.y)*smoothstep(0.,.08,f)*smoothstep(1.,.85,f));
-    }`,`
-    varying vec4 K;uniform sampler2D atlas;uniform vec2 heart;
-    void main(){float a=texture2D(atlas,(heart+vec2(8.)+gl_PointCoord*48.)/1024.).r*K.a;gl_FragColor=vec4(K.rgb*a,a);}`);
+      vec2 uv=(cell+.5)/grid;
+      vec4 k=texture2D(img,vec2(uv.x*.5+side,uv.y));
+      if(k.a<.45){gl_Position=vec4(9.);gl_PointSize=1.;return;}
+      vec3 c=k.rgb/k.a;
+      F=vec4(c*1.12,show);B=c*.68;A=vec2(mod(cell.x+cell.y*5.,${FALL.length}.),0.)*64.;
+      gl_Position=vec4((box.xy+uv*box.zw)*view.x+view.yz,0.,1.);gl_PointSize=size*view.x;
+    }`,LETTER);
   halo=program(`
     attribute vec2 q;uniform vec4 box;uniform vec3 view;varying vec2 U;
     void main(){U=q;gl_Position=vec4((box.xy+q*box.zw)*view.x+view.yz,0.,1.);}`,`
@@ -395,13 +442,13 @@ function setup(){
     void main(){vec2 e=smoothstep(0.,.08,U)*smoothstep(0.,.08,1.-U);gl_FragColor=vec4(texture2D(img,U).rgb*show*e.x*e.y,0.);}`);
   meshBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,meshBuf);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.STATIC_DRAW);
   triBuf=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,triBuf);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,tri,gl.STATIC_DRAW);
-  cellBuf=gl.createBuffer();dustBuf=gl.createBuffer();quadBuf=gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER,dustBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(DUST*4).map(()=>rnd()),gl.STATIC_DRAW);
+  cellBuf=gl.createBuffer();looseBuf=gl.createBuffer();gridBuf=gl.createBuffer();quadBuf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,looseBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(loose),gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
   atlas=drawAtlas();atlasTex=texture();
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas.c);
   gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-  glowTex=texture();
+  glowTex=texture();fallTex=texture();fallFbo=gl.createFramebuffer();
   resize();
 }
 function attrs(pr,buf,stride,list){
@@ -409,15 +456,25 @@ function attrs(pr,buf,stride,list){
   gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   for(const [n,size,off] of list){const l=pr.a(n);if(l<0)continue;gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,gl.FLOAT,false,stride*4,off*4)}
 }
-let W,H,D,cw,ch,cols,rows,cx,cyy,unit;
+let W,H,D,cw,ch,cols,rows,cx,cyy,unit,px,py,gc,gr,gx,gy,capH;
 function resize(){
   D=clamp(devicePixelRatio||1,2,3);W=innerWidth;H=innerHeight;
   cv.width=round(W*D);cv.height=round(H*D);
-  const free=H-document.querySelector('.cap').offsetHeight-22;
+  capH=document.querySelector('.cap').offsetHeight;const free=H-capH-22;
   unit=min(W/2.46,free/3.82);                  // пикселей на единицу сцены
   ch=max(6,round(unit*3.8/165*D));cw=max(4,round(ch*.62)); // буква в пикселях экрана
   cols=Math.ceil(2.7*unit*D/cw);rows=Math.ceil(3.9*unit*D/ch);
   cx=W/2;cyy=free/2+6;
+  // сетка выровнена по пикселям, чтобы буквы были одинаковыми
+  px=round(cx*D-cols*cw/2);py=round(cyy*D-rows*ch/2);
+  // та же сетка, но на весь экран — для лепестков
+  gx=px-Math.ceil(px/cw)*cw;gy=py-Math.ceil(py/ch)*ch;
+  gc=Math.ceil((cv.width-gx)/cw);gr=Math.ceil((cv.height-gy)/ch);
+  const g=new Float32Array(gc*gr*2);for(let i=0;i<gc*gr;i++){g[i*2]=i%gc;g[i*2+1]=floor(i/gc)}
+  gl.bindBuffer(gl.ARRAY_BUFFER,gridBuf);gl.bufferData(gl.ARRAY_BUFFER,g,gl.STATIC_DRAW);
+  gl.bindTexture(gl.TEXTURE_2D,fallTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gc*4,gr*2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fallFbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,fallTex,0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   bake();
 }
 function blur(src,w,h,r){
@@ -515,36 +572,53 @@ function bake(){
 }
 
 /* ---------- кадр ---------- */
-const FULL=3.6,ptr={x:0,y:0,k:0,on:false},zoom={k:1,x:0,y:0,K:1,X:0,Y:0}; // большие буквы — куда стремимся
+const FULL=3.6,zoom={k:1,x:0,y:0,K:1,X:0,Y:0}; // большие буквы — куда стремимся
 let last=0,t0=0,T=calm?FULL:0,dir=1;
 function frame(now){
   requestAnimationFrame(frame);
   if(!t0)t0=last=now;
   const dt=min((now-last)/1000,.05),time=(now-t0)/1000;last=now;
-  ptr.k+=((ptr.on&&zoom.K<1.05?1:0)-ptr.k)*min(1,dt*(ptr.on?12:4));
   const f=calm?1:min(1,dt*14);for(const a of ['k','x','y'])zoom[a]+=(zoom[a.toUpperCase()]-zoom[a])*f;
   T+=dt*(dir>0?1:-3.2);
   if(T<=0&&dir<0){T=0;dir=1}
   T=min(T,FULL);
 
-  gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  const view=[zoom.k,zoom.x,zoom.y];
+  const view=[zoom.k,zoom.x,zoom.y],clip=(x,y,w,h)=>[x/cv.width*2-1,1-(y+h)/cv.height*2,w/cv.width*2,h/cv.height*2];
+  // лепестки рисуются в маленькую картинку: слева дальние, справа ближние
+  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,fallFbo);gl.viewport(0,0,gc*4,gr*2);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(petals.p);
+  const mid=gy+gr*ch/2;
+  gl.uniform4f(petals.u.area,W/2/unit*1.02,cyy/unit+.2,H/unit+.4,(mid-cyy*D)/(gr*ch/2));
+  gl.uniform2f(petals.u.toClip,2*unit*D/(gc*cw),2*unit*D/(gr*ch));
+  gl.uniform2f(petals.u.cap,h1.offsetWidth/2/unit,(cyy-H+capH)/unit);
+  gl.uniform1f(petals.u.time,calm?20:time+20);
+  attrs(petals,looseBuf,17,[['p',3,0],['n',3,3],['c',3,6],['a',4,9],['b',4,13]]);
+  gl.viewport(0,0,gc*2,gr*2);gl.drawArrays(gl.TRIANGLES,0,backCount);
+  gl.viewport(gc*2,0,gc*2,gr*2);gl.drawArrays(gl.TRIANGLES,backCount,loose.length/17-backCount);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+
+  gl.viewport(0,0,cv.width,cv.height);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.bindTexture(gl.TEXTURE_2D,atlasTex);
-  gl.useProgram(dust.p);
-  const hi=codeOf.get('♥');gl.uniform2f(dust.u.heart,hi%16*64,floor(hi/16)*64);
-  gl.uniform3f(dust.u.view,...view);
-  gl.uniform1f(dust.u.time,calm?20:time+20);gl.uniform1f(dust.u.size,ch*2);gl.uniform1f(dust.u.show,min(1,time));
-  attrs(dust,dustBuf,4,[['s',4,0]]);gl.drawArrays(gl.POINTS,0,DUST);
-  // сетка выровнена по пикселям, чтобы буквы были одинаковыми
-  const gw=cols*cw,gh=rows*ch,px=round(cx*D-gw/2),py=round(cyy*D-gh/2),box=[px/cv.width*2-1,1-(py+gh)/cv.height*2,gw/cv.width*2,gh/cv.height*2];
+  const drop=side=>{
+    gl.useProgram(fall.p);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,fallTex);gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(fall.u.img,1);gl.uniform1i(fall.u.atlas,0);
+    gl.uniform4f(fall.u.box,...clip(gx,gy,gc*cw,gr*ch));gl.uniform2f(fall.u.grid,gc,gr);gl.uniform3f(fall.u.view,...view);
+    gl.uniform1f(fall.u.size,ch);gl.uniform1f(fall.u.asp,cw/ch);gl.uniform1f(fall.u.side,side);gl.uniform1f(fall.u.show,calm?1:min(1,time));
+    attrs(fall,gridBuf,2,[['cell',2,0]]);gl.drawArrays(gl.POINTS,0,gc*gr);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
+  };
+  const box=clip(px,py,cols*cw,rows*ch);
+  drop(0);
   gl.useProgram(tiles.p);
   gl.uniform4f(tiles.u.box,...box);gl.uniform3f(tiles.u.view,...view);
-  gl.uniform2f(tiles.u.grid,cols,rows);gl.uniform2f(tiles.u.res,W/2,H/2);
+  gl.uniform2f(tiles.u.grid,cols,rows);
   gl.uniform1f(tiles.u.size,ch);gl.uniform1f(tiles.u.asp,cw/ch);
-  gl.uniform3f(tiles.u.ptr,ptr.x/W*2-1,1-ptr.y/H*2,ptr.k);
   gl.uniform1f(tiles.u.T,T);gl.uniform1f(tiles.u.time,calm?0:time);
   attrs(tiles,cellBuf,9,[['cell',2,0],['fg',3,2],['bg',3,5],['gi',1,8]]);gl.drawArrays(gl.POINTS,0,count);
+  drop(.5);
   gl.blendFunc(gl.ONE,gl.ONE);gl.bindTexture(gl.TEXTURE_2D,glowTex);
   gl.useProgram(halo.p);gl.uniform4f(halo.u.box,...box);gl.uniform3f(halo.u.view,...view);
   gl.uniform1f(halo.u.show,smooth(2.2,FULL,T)*(calm?1:.88+.12*sin(time*1.1))/max(1,zoom.k*.8));
@@ -570,8 +644,7 @@ const spread=()=>{const [a,b]=[...fingers.values()];return {d:hypot(a.x-b.x,a.y-
 cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(fingers.size===1)down={x:e.clientX,y:e.clientY,tap:true};
-  else{down&&(down.tap=false);ptr.on=false;span=spread().d}
-  if(fingers.size===1){ptr.x=e.clientX;ptr.y=e.clientY;ptr.on=true}
+  else{down&&(down.tap=false);span=spread().d}
 });
 cv.addEventListener('pointermove',e=>{
   const f=fingers.get(e.pointerId);
@@ -581,14 +654,12 @@ cv.addEventListener('pointermove',e=>{
   }
   if(down&&hypot(e.clientX-down.x,e.clientY-down.y)>8)down.tap=false;
   if(f){if(zoom.K>1.05)pan(e.clientX-f.x,e.clientY-f.y);f.x=e.clientX;f.y=e.clientY}
-  if(fingers.size<2){ptr.x=e.clientX;ptr.y=e.clientY;ptr.on=true}
 });
 cv.addEventListener('pointerup',e=>{
   fingers.delete(e.pointerId);
   if(!fingers.size){if(down&&down.tap)again();down=null}
-  if(e.pointerType!=='mouse')ptr.on=false;
 });
-for(const n of ['pointercancel','pointerleave'])cv.addEventListener(n,e=>{fingers.delete(e.pointerId);if(!fingers.size)down=null;ptr.on=false});
+for(const n of ['pointercancel','pointerleave'])cv.addEventListener(n,e=>{fingers.delete(e.pointerId);if(!fingers.size)down=null});
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomTo(zoom.K*exp(-clamp(e.deltaY,-120,120)*.004),e.clientX,e.clientY)},{passive:false});
 cv.addEventListener('keydown',e=>{
   if(e.key==='Enter'||e.key===' '){e.preventDefault();again()}
