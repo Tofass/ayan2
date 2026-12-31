@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Я тебя люблю</title>
+<meta name="description" content="На всех языках, которые нашлись.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#2b0615">
+<meta property="og:title" content="Я тебя люблю">
+<meta property="og:description" content="На всех языках, которые нашлись.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tofass.github.io/ayan2/">
+<meta property="og:image" content="https://tofass.github.io/ayan2/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ec2f6f' d='M16 28S3 20 3 11a7 7 0 0 1 13-3 7 7 0 0 1 13 3c0 9-13 17-13 17z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&family=Playfair+Display:wght@800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#2b0615}
+body{font-family:Nunito,system-ui,sans-serif;color:#ffe9e4;
+  background:radial-gradient(circle at 50% 42%,#6d1233 0,#43091f 42%,#2b0615 80%)}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+canvas:active{cursor:grabbing}
+.cap{position:fixed;left:0;right:0;bottom:calc(20px + env(safe-area-inset-bottom));padding:0 20px;text-align:center;pointer-events:none}
+#say{font:800 clamp(25px,6vw,42px)/1.25 "Playfair Display",Georgia,serif;margin:0;text-wrap:balance;
+  min-height:1.25em;transition:opacity .25s}
+#lang{margin:4px 0 0;font-weight:800;font-size:16px;color:#ffb3a7;min-height:1.4em;transition:opacity .25s}
+.off{opacity:0}
+.hint{margin:12px 0 0;font-size:14px;font-weight:600;color:#dc9aa6}
+:focus-visible{outline:3px solid #ffb3a7}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" role="img" aria-label="Объёмное сердце из слов «я тебя люблю» на разных языках"></canvas>
+<div class="cap">
+  <p id="say" dir="auto">Я тебя люблю</p>
+  <p id="lang">русский</p>
+  <p class="hint">Покрути сердце и нажми на любое слово</p>
+</div>
+<script>
+// Где язык различает род, говорит мужчина, а обращается к девушке.
+const PHRASES=`Я тебя люблю|русский
+I love you|английский
+Seni seviyorum|турецкий
+Мен сені сүйемін|казахский
+Мен сени сүйөм|киргизский
+Men seni sevaman|узбекский
+Mən səni sevirəm|азербайджанский
+Мин сине яратам|татарский
+Мин һине яратам|башкирский
+Men seni söýýärin|туркменский
+مەن سېنى سۆيىمەن|уйгурский
+Эпӗ сана юрататӑп|чувашский
+Men seni sevem|крымскотатарский
+Мин эйигин таптыыбын|якутский
+Мен сеңээ ынак мен|тувинский
+Мен сени сюеме|карачаево-балкарский
+Я тебе кохаю|украинский
+Я цябе кахаю|белорусский
+Kocham cię|польский
+Miluji tě|чешский
+Milujem ťa|словацкий
+Ljubim te|словенский
+Volim te|хорватский
+Волим те|сербский
+Те сакам|македонский
+Обичам те|болгарский
+Ja će lubuju|верхнелужицкий
+Aš tave myliu|литовский
+Es tevi mīlu|латышский
+Ma armastan sind|эстонский
+Minä rakastan sinua|финский
+Mun ráhkistan du|северносаамский
+Szeretlek|венгерский
+Мон тонь вечкан|эрзянский
+Мон тонэ яратӥсько|удмуртский
+Ме тэнӧ радейта|коми
+Мый тыйым йӧратем|марийский
+Ich liebe dich|немецкий
+Ik heff di leev|нижненемецкий
+Ik hou van je|нидерландский
+Ek is lief vir jou|африкаанс
+Ik hâld fan dy|фризский
+Ech hunn dech gär|люксембургский
+איך האָב דיך ליב|идиш
+Jag älskar dig|шведский
+Jeg elsker deg|норвежский
+Eg elskar deg|нюнорск
+Jeg elsker dig|датский
+Ég elska þig|исландский
+Eg elski teg|фарерский
+Je t’aime|французский
+Te quiero|испанский
+Ti amo|итальянский
+Eu te amo|португальский
+Te iubesc|румынский
+T’estimo|каталанский
+Quérote|галисийский
+T’aimi|окситанский
+Ti tengu caru|корсиканский
+Ti vogghiu beni|сицилийский
+Te amo|латынь
+Mi amas vin|эсперанто
+Maite zaitut|баскский
+Da garout a ran|бретонский
+Rwy’n dy garu di|валлийский
+Gráim thú|ирландский
+Tha gaol agam ort|шотландский гэльский
+Ta graih aym ort|мэнский
+Inħobbok|мальтийский
+Të dua|албанский
+Σ’ αγαπώ|греческий
+Ես քեզ սիրում եմ|армянский
+მიყვარხარ|грузинский
+Æз дæ уарзын|осетинский
+Суна хьо еза|чеченский
+Бара бзиа бызбоит|абхазский
+Сэ уэ фӏыуэ узолъагъу|кабардинский
+Дие мун йокьула|аварский
+Заз вун кӏанда|лезгинский
+Би чамд хайртай|монгольский
+Би шамда дуратайб|бурятский
+Би чамд дуртав|калмыцкий
+Ман туро дӯст медорам|таджикский
+دوستت دارم|персидский
+Ez ji te hez dikim|курдский, курманджи
+خۆشم دەوێیت|курдский, сорани
+زه له تا سره مینه لرم|пушту
+میں تم سے پیار کرتا ہوں|урду
+أحبكِ|арабский
+אני אוהב אותך|иврит
+እወድሻለሁ|амхарский
+የፍቅረኪ እየ|тигринья
+Waan ku jeclahay|сомалийский
+Sin jaalladha|оромо
+Nakupenda|суахили
+Ngiyakuthanda|зулу
+Ndiyakuthanda|коса
+Kea u rata|сесото
+Ke a go rata|тсвана
+Ndinokuda|шона
+Ndimakukonda|чичева
+Ndagukunda|киньяруанда
+Nkwagala|луганда
+Nalingi yo|лингала
+A hụrụ m gị n’anya|игбо
+Mo nífẹ̀ẹ́ rẹ|йоруба
+Ina son ki|хауса
+Dama la nob|волоф
+Me dɔ wo|тви
+Melɔ̃ wò|эве
+Tiako ianao|малагасийский
+Ḥemmleɣ-kem|кабильский
+मैं तुमसे प्यार करता हूँ|хинди
+माझं तुझ्यावर प्रेम आहे|маратхи
+म तिमीलाई माया गर्छु|непальский
+त्वयि स्निह्यामि|санскрит
+আমি তোমাকে ভালোবাসি|бенгальский
+মই তোমাক ভাল পাওঁ|ассамский
+હું તને પ્રેમ કરું છું|гуджарати
+ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ|панджаби
+ମୁଁ ତୁମକୁ ଭଲପାଏ|одиа
+நான் உன்னை காதலிக்கிறேன்|тамильский
+నేను నిన్ను ప్రేమిస్తున్నాను|телугу
+ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ|каннада
+ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു|малаялам
+මම ඔයාට ආදරෙයි|сингальский
+ང་ཁྱེད་ལ་དགའ་པོ་ཡོད།|тибетский
+我爱你|китайский
+我愛你|кантонский
+愛してる|японский
+사랑해|корейский
+Anh yêu em|вьетнамский
+ผมรักคุณ|тайский
+ຂ້ອຍຮັກເຈົ້າ|лаосский
+បងស្រលាញ់អូន|кхмерский
+ကိုယ် မင်းကို ချစ်တယ်|бирманский
+Aku cinta kamu|индонезийский
+Saya cintakan awak|малайский
+Aku tresna kowe|яванский
+Abdi bogoh ka anjeun|сунданский
+Mahal kita|тагальский
+Gihigugma ko ikaw|себуанский
+Ay-ayaten ka|илоканский
+Kuv hlub koj|хмонг
+Aroha ana ahau ki a koe|маори
+Aloha au iā ʻoe|гавайский
+Ou te alofa ia te oe|самоанский
+ʻOku ou ʻofa ʻiate koe|тонганский
+Au domoni iko|фиджийский
+Ua here vau ia ʻoe|таитянский
+Rohayhu|гуарани
+Kuyayki|кечуа
+Munsmawa|аймара
+Nimitztlazohtla|науатль
+Ayóóʼánííníshʼní|навахо
+ᓇᒡᓕᒋᕙᒋᑦ|инуктитут
+Asavakkit|гренландский
+Mwen renmen ou|гаитянский креольский
+Mi stimabo|папьяменто
+Kamaw tut|цыганский`.split('\n').map(s=>s.split('|'));
+
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const say=document.getElementById('say'),lang=document.getElementById('lang');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FONT='800 56px Nunito,system-ui,"Noto Sans",sans-serif',SH=84;
+const COLORS=['#ff5c86','#ff8fa3','#ffd9cf','#ff7061','#ffb199'];
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+let sprites=[],words=[],W,H,D,S,CX,CY;
+
+function makeSprites(){
+  g.font=FONT;
+  sprites=PHRASES.map(([t],i)=>{
+    const w=Math.ceil(g.measureText(t).width)+12,c=document.createElement('canvas');
+    c.width=w;c.height=SH;
+    const x=c.getContext('2d');
+    x.font=FONT;x.fillStyle=COLORS[i%COLORS.length];x.textAlign='center';x.textBaseline='middle';
+    x.fillText(t,w/2,SH/2+2);
+    return {c,w,r:w/SH};
+  });
+}
+
+// Поверхность сердца: (x²+9/4·z²+y²−1)³ − x²y³ − 9/80·z²y³ = 0, y смотрит вверх
+const F=(x,y,z)=>{const a=x*x+2.25*z*z+y*y-1;return a*a*a-x*x*y*y*y-.1125*z*z*y*y*y};
+function surface(){
+  const u=2*rnd()-1,a=2*Math.PI*rnd(),q=Math.sqrt(1-u*u),d=[q*Math.cos(a),u,q*Math.sin(a)];
+  let lo=0,hi=1.6;
+  for(let i=0;i<22;i++){const m=(lo+hi)/2;F(d[0]*m,d[1]*m,d[2]*m)<0?lo=m:hi=m}
+  const [x,y,z]=d.map(v=>v*lo),e=1e-3;
+  let n=[F(x+e,y,z)-F(x-e,y,z),F(x,y+e,z)-F(x,y-e,z),F(x,y,z+e)-F(x,y,z-e)];
+  const l=Math.hypot(...n);
+  if(l<1e-7)return null;
+  n=n.map(v=>v/l);
+  // «верх» слова — проекция вертикали на касательную плоскость
+  let up=[-n[0]*n[1],1-n[1]*n[1],-n[2]*n[1]];const ul=Math.hypot(...up);
+  if(ul<.12)return null;
+  up=up.map(v=>v/ul);
+  const r=[up[1]*n[2]-up[2]*n[1],up[2]*n[0]-up[0]*n[2],up[0]*n[1]-up[1]*n[0]];
+  return {p:[x,y,z],n,up,r};
+}
+
+// Крупные слова ложатся первыми, мелкие заполняют просветы
+function build(){
+  seed=7;words=[];let k=0;
+  const order=PHRASES.map((_,i)=>i);
+  for(let i=order.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  for(const [h,tries] of [[.14,1500],[.11,3500],[.08,7000],[.06,11000],[.045,16000],[.034,18000]]){
+    for(let t=0;t<tries;t++){
+      const s=surface();if(!s)continue;
+      const id=order[k%order.length],hw=h*sprites[id].r/2,hh=h*.36;
+      // на крутых боках длинные слова торчали бы из формы
+      if(hw>.52){k++;continue}
+      if(hw>.12+.42*Math.abs(s.n[2]))continue;
+      let ok=true;
+      for(const o of words){
+        const a=s.p[0]-o.p[0],b=s.p[1]-o.p[1],c=s.p[2]-o.p[2];
+        const R=hw+o.hw+.07;
+        if(a*a+b*b+c*c>R*R)continue;
+        if(s.n[0]*o.n[0]+s.n[1]*o.n[1]+s.n[2]*o.n[2]<-.2)continue;
+        const du=Math.abs(a*o.r[0]+b*o.r[1]+c*o.r[2]),dv=Math.abs(a*o.up[0]+b*o.up[1]+c*o.up[2]);
+        const eu=Math.abs(a*s.r[0]+b*s.r[1]+c*s.r[2]),ev=Math.abs(a*s.up[0]+b*s.up[1]+c*s.up[2]);
+        if((du<hw+o.hw&&dv<hh+o.hh)||(eu<hw+o.hw&&ev<hh+o.hh)){ok=false;break}
+      }
+      if(!ok)continue;
+      const f=3+rnd()*3;
+      words.push({...s,id,h,hw,hh,from:s.p.map(v=>v*f+(rnd()-.5)*3),delay:rnd()*1.3,lift:0});
+      k++;
+    }
+  }
+}
+
+function resize(){
+  D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+  cv.width=W*D;cv.height=H*D;
+  const cap=document.querySelector('.cap').offsetHeight+34,free=H-cap;
+  S=Math.min(W/2.85,free/2.75);CX=W/2;CY=free/2+S*.12;
+}
+
+let released=0,yaw=-.5,pitch=.08,vy=0,drag=null,chosen=0,nextAt=0,start=0,last=0;
+function choose(id,hold){
+  chosen=id;nextAt=performance.now()+(hold||3200);
+  say.className=lang.className='off';
+  setTimeout(()=>{[say.textContent,lang.textContent]=PHRASES[chosen];say.className=lang.className=''},230);
+}
+
+const ease=t=>1-Math.pow(1-t,4);
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  const T=(now-start)/1000;
+  if(!drag){
+    yaw+=vy*dt;
+    if(now-released>1200){
+      // мягко возвращаемся к покачиванию лицом к зрителю
+      yaw-=2*Math.PI*Math.round(yaw/(2*Math.PI));
+      yaw+=((calm?0:.7*Math.sin(T*.6))-yaw)*Math.min(1,dt*1.6);
+    }
+    vy*=Math.exp(-2.2*dt);
+    pitch+=(.08-pitch)*Math.min(1,dt*.8);
+  }
+  // двойной удар, как у настоящего сердца
+  const b=T%1.35,beat=calm?1:1+.055*Math.exp(-Math.pow((b-.12)/.07,2))+.035*Math.exp(-Math.pow((b-.38)/.08,2));
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const rot=v=>{const x=v[0]*cy+v[2]*sy,z=-v[0]*sy+v[2]*cy;return [x,v[1]*cp-z*sp,v[1]*sp+z*cp]};
+  const CAM=4.6;
+  for(const w of words){
+    const e=calm?1:ease(Math.max(0,Math.min(1,(T-w.delay)/2)));
+    w.lift+=((w.id===chosen?1:0)-w.lift)*Math.min(1,dt*6);
+    const k=beat*(1+.07*w.lift);
+    const p=rot(w.p.map((v,i)=>(w.from[i]+(v-w.from[i])*e)*k)),n=rot(w.n);
+    w.z=p[2];
+    const q=CAM/Math.max(.4,CAM-p[2]);
+    w.x=CX+p[0]*q*S;w.y=CY-p[1]*q*S;
+    // лицом к зрителю ли слово (с учётом перспективы)
+    w.face=(-n[0]*p[0]-n[1]*p[1]+n[2]*(CAM-p[2]))/Math.hypot(p[0],p[1],CAM-p[2]);
+    const r=rot(w.r),u=rot(w.up),m=q*S*beat*(1+.22*w.lift);
+    // производная перспективной проекции вдоль осей слова
+    const px=p[0]/(CAM-p[2]),py=p[1]/(CAM-p[2]);
+    w.a=(r[0]+px*r[2])*m;w.b=-(r[1]+py*r[2])*m;
+    w.c=-(u[0]+px*u[2])*m;w.d=(u[1]+py*u[2])*m;
+    const light=Math.max(0,-.38*n[0]+.5*n[1]+.78*n[2]);
+    w.alpha=(w.face>0?Math.min(1,.36+.8*light+.5*w.lift)*Math.min(1,w.face*8):w.h>.07?.09:0)*Math.min(1,e*1.6);
+  }
+  words.sort((p,q)=>p.z-q.z);
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
+  for(const w of words){
+    if(w.alpha<.02)continue;
+    const s=sprites[w.id],k=w.h/SH*D;
+    g.globalAlpha=w.alpha;
+    g.setTransform(w.a*k,w.b*k,w.c*k,w.d*k,w.x*D,w.y*D);
+    g.drawImage(s.c,-s.w/2,-SH/2);
+  }
+  g.globalAlpha=1;
+  if(now>nextAt&&!drag&&T>3){
+    // следующее слово берём из тех, что сейчас спереди
+    const front=words.filter(w=>w.face>.75&&w.h>.08&&w.id!==chosen);
+    if(front.length)choose(front[Math.floor(Math.random()*front.length)].id);
+  }
+}
+
+function pick(x,y){
+  let best=null,bd=26;
+  for(const w of words){
+    if(w.face<.1)continue;
+    const dx=x-w.x,dy=y-w.y,det=w.a*w.d-w.b*w.c;
+    if(Math.abs(det)<1)continue;
+    const u=(dx*w.d-dy*w.c)/det,v=(dy*w.a-dx*w.b)/det;
+    const ox=Math.max(0,Math.abs(u)-w.hw)*S,oy=Math.max(0,Math.abs(v)-w.hh)*S,d=Math.hypot(ox,oy);
+    if(d<bd){bd=d;best=w}
+  }
+  if(best)choose(best.id,6000);
+}
+cv.addEventListener('pointerdown',e=>{if(drag)return;cv.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0,t:e.timeStamp};vy=0});
+cv.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y,dt=Math.max(8,e.timeStamp-drag.t)/1000;
+  drag.moved+=Math.abs(dx)+Math.abs(dy);
+  yaw+=dx*.008;pitch=Math.max(-.9,Math.min(.9,pitch+dy*.006));
+  vy=vy*.6+Math.max(-7,Math.min(7,dx*.008/dt))*.4;
+  drag.x=e.clientX;drag.y=e.clientY;drag.t=e.timeStamp;
+});
+cv.addEventListener('pointerup',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  released=performance.now();
+  if(drag.moved<8){vy=0;pick(e.clientX,e.clientY)}
+  else if(e.timeStamp-drag.t>90)vy=0;
+  drag=null;
+});
+cv.addEventListener('pointercancel',()=>{drag=null;released=performance.now()});
+cv.addEventListener('keydown',e=>{
+  released=performance.now();
+  if(e.key==='ArrowLeft')vy=-2.5;else if(e.key==='ArrowRight')vy=2.5;
+});
+addEventListener('resize',resize);
+
+(async()=>{
+  // ждём шрифт, но не дольше двух секунд
+  const all=PHRASES.map(p=>p[0]).join('');
+  await Promise.race([Promise.all([document.fonts.load('800 56px Nunito',all),document.fonts.load('800 40px "Playfair Display"',all)]).catch(()=>{}),new Promise(r=>setTimeout(r,2000))]);
+  makeSprites();build();resize();
+  start=last=performance.now();nextAt=start+5000;
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
