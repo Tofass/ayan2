@@ -213,7 +213,7 @@ const COLORS=['#ff5c86','#ff8fa3','#ffd9cf','#ff7061','#ffb199'];
 let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 
 let sprites=[],words=[],strips=[],W,H,D,S,CX,CY;
-const SIZE=.125,ROW=.092,STEP=.04; // высота строки, шаг рядов, ширина полоски слова
+const SIZE=.12,ROW=.095,STEP=.04; // высота строки, шаг рядов, ширина полоски слова
 
 function makeSprites(){
   g.font=FONT;
@@ -227,29 +227,31 @@ function makeSprites(){
   });
 }
 
-// Поверхность сердца: (x²+9/4·z²+y²−1)³ − x²y³ − 9/80·z²y³ = 0, вытянутая по вертикали
+// Поверхность сердца: (x²+2.9·z²+y²−1)³ − 1.25·x²y³ − 9/80·z²y³ = 0, вытянутая по вертикали
 const TALL=1.1;
-const F=(x,Y,z)=>{const y=Y/TALL,a=x*x+2.25*z*z+y*y-1;return a*a*a-x*x*y*y*y-.1125*z*z*y*y*y};
+const F=(x,Y,z)=>{const y=Y/TALL,a=x*x+2.9*z*z+y*y-1;return a*a*a-1.25*x*x*y*y*y-.1125*z*z*y*y*y};
 function normal(x,y,z){
   const e=1e-3,n=[F(x+e,y,z)-F(x-e,y,z),F(x,y+e,z)-F(x,y-e,z),F(x,y,z+e)-F(x,y,z-e)],l=Math.hypot(...n)||1;
   return n.map(v=>v/l);
 }
 // Горизонтальный срез: замкнутая кривая вокруг точки (x0, 0), слева направо для зрителя
 function ring(y,x0){
+  // каждая доля остаётся на своей половине
+  const G=(x,z)=>x*x0<0?1:F(x,y,z);
   const N=360,pts=[];let L=0,flat=[];
   for(let i=0;i<=N;i++){
     const a=-Math.PI/2-2*Math.PI*i/N,c=Math.cos(a),s=Math.sin(a);
     let lo=0,hi=1.7;
     // первая граница от центра среза
-    for(let r=.02;r<1.7;r+=.02)if(F(x0+c*r,y,s*r)>0){hi=r;lo=r-.02;break}
-    for(let k=0;k<16;k++){const m=(lo+hi)/2;F(x0+c*m,y,s*m)<0?lo=m:hi=m}
+    for(let r=.02;r<1.7;r+=.02)if(G(x0+c*r,s*r)>0){hi=r;lo=r-.02;break}
+    for(let k=0;k<16;k++){const m=(lo+hi)/2;G(x0+c*m,s*m)<0?lo=m:hi=m}
     const p=[x0+c*lo,y,s*lo];
     if(i)L+=Math.hypot(p[0]-pts[i-1].p[0],p[2]-pts[i-1].p[2]);
     pts.push({p,l:L});
     const n=normal(...p);flat.push(Math.hypot(n[0],n[2]));
   }
   flat.sort((a,b)=>a-b);
-  return {pts,L,steep:flat[Math.floor(N*.8)]};
+  return {pts,L,half:x0!==0,steep:flat[N-4]};
 }
 function at(r,l){
   let a=0,b=r.pts.length-1;
@@ -281,12 +283,19 @@ function build(){
     let l=rnd()*r.L; // начало ряда в случайном месте, чтобы не было шва
     for(const id of row){
       const s=sprites[id],n=Math.max(2,Math.round(s.len/STEP)),w={id,delay:rnd()*1.3,lift:0,strips:[]};
+      // лёгкая неровность: слово чуть утоплено или приподнято, сдвинуто и наклонено
+      const deep=(rnd()-.5)*.06,shift=(rnd()-.5)*.014,tilt=(rnd()-.5)*Math.min(.07,.025/s.len);
       for(let i=0;i<n;i++){
         const o=at(r,(l+(i+.5)/n*s.len)%r.L);
+        if(r.half&&Math.abs(o.p[0])<.008)continue;
+        const a=((i+.5)/n-.5)*s.len*tilt+shift;
+        o.p=o.p.map((v,j)=>v+o.n[j]*deep+o.up[j]*a);
+        o.r=o.r.map((v,j)=>v+o.up[j]*tilt);
         const st={...o,w,sx:s.w*i/n,sw:s.w/n,vis:0,x:0,y:0};
         w.strips.push(st);strips.push(st);
       }
-      w.mid=w.strips[n>>1];
+      if(!w.strips.length){l+=s.len+space;continue}
+      w.mid=w.strips[w.strips.length>>1];
       const f=2+rnd()*3;w.off=w.mid.p.map(v=>v*f+(rnd()-.5)*3);
       words.push(w);l+=s.len+space;
     }
@@ -309,7 +318,7 @@ function resize(){
   D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
   cv.width=W*D;cv.height=H*D;
   const cap=document.querySelector('.cap').offsetHeight+34,free=H-cap;
-  S=Math.min(W/2.8,free/2.95);CX=W/2;CY=free/2+S*.12;
+  S=Math.min(W/2.8,free/3.05);CX=W/2;CY=free/2+S*.17;
 }
 
 let released=0,yaw=-.5,pitch=.08,vy=0,drag=null,chosen=0,nextAt=0,start=0,last=0;
@@ -319,7 +328,7 @@ function choose(id,hold){
   setTimeout(()=>{[say.textContent,lang.textContent]=PHRASES[chosen];say.className=lang.className=''},230);
 }
 
-const ease=t=>1-Math.pow(1-t,4),CAM=4.6;
+const ease=t=>1-Math.pow(1-t,4),CAM=4.6,LEAN=-.12; // LEAN — небольшой наклон набок
 function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min((now-last)/1000,.05);last=now;
@@ -335,7 +344,8 @@ function frame(now){
     pitch+=(.08-pitch)*Math.min(1,dt*.8);
   }
   const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const rot=(a,b,c)=>{const x=a*cy+c*sy,z=c*cy-a*sy;return [x,b*cp-z*sp,b*sp+z*cp]};
+  const cr=Math.cos(LEAN),sr=Math.sin(LEAN);
+  const rot=(a,b,c)=>{const x=a*cy+c*sy,z=c*cy-a*sy;const y=b*cp-z*sp;return [x*cr-y*sr,x*sr+y*cr,b*sp+z*cp]};
   // положение камеры в координатах сердца — чтобы прятать то, что закрыто другой долей
   const ex=-CAM*cp*sy,ey=CAM*sp,ez=CAM*cp*cy;
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
@@ -351,7 +361,7 @@ function frame(now){
       if(face<.02)continue;
       if(e===1&&v[1]>.3){
         const dx=ex-v[0],dy=ey-v[1],dw=ez-v[2],l=Math.hypot(dx,dy,dw);let hid=false;
-        for(let t=.1;t<1.7;t+=.12)if(F(v[0]+dx/l*t,v[1]+dy/l*t,v[2]+dw/l*t)<-1e-4){hid=true;break}
+        for(let t=.16;t<1.7;t+=.12)if(F(v[0]+dx/l*t,v[1]+dy/l*t,v[2]+dw/l*t)<-1e-4){hid=true;break}
         if(hid)continue;
       }
       const light=Math.max(0,-.3*n[0]+.42*n[1]+.86*n[2]);
