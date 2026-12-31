@@ -151,7 +151,8 @@ function setup(){
         if(pattern<1.5)k=smoothstep(.1,.3,sin(a*6.2832*26.));
         else if(pattern<2.5){vec2 g=vec2(a*22.,y*5.2);g.x+=.5*mod(floor(g.y),2.);k=1.-smoothstep(.2,.27,length(fract(g)-.5));}
         else if(pattern<3.5)k=.5*(step(.5,fract(a*20.))+step(.5,fract(y*5.)));
-        else k=step(.45,fract(y*13.))*step(.18,fract(a*17.+floor(y*13.)*.37));
+        else if(pattern<4.5)k=step(.45,fract(y*13.))*step(.18,fract(a*17.+floor(y*13.)*.37));
+        else k=1.-smoothstep(.03,.06,abs(abs(y+.72+.09*sin(a*6.2832*7.))-.13)); // роспись по вазе
         c=mix(c,pal[3]*max(c.r,max(c.g,c.b)),k*.72);
       }
       vec3 l=normalize(vec3(-.56,.6,.56));
@@ -169,14 +170,12 @@ function setup(){
   // лепесток: падает ровно, качается из стороны в сторону и кувыркается
   petals=program(`
     attribute vec3 p,n,c;attribute vec4 a,b;
-    uniform vec4 area;uniform vec2 toClip,cap;uniform float time,grow;varying vec3 N,C;
+    uniform vec4 area;uniform vec2 toClip;uniform float time,grow;varying vec3 N,C;
     vec3 turn(vec3 v,vec3 k,float t){return v*cos(t)+cross(k,v)*sin(t)+k*dot(k,v)*(1.-cos(t));}
     void main(){
       float l=fract(a.y+time*.37*a.w/area.z),w=1.05+.45*fract(a.y*7.3);
       vec2 o=vec2(a.x*area.x+.13*a.w*sin(time*w+b.w),area.y-area.z*l);
-      // над подписью лепесток тает, чтобы не мешать читать
-      float s=a.z*grow*(1.-(1.-smoothstep(cap.x,cap.x+.2,abs(o.x)))*smoothstep(cap.y+.35,cap.y+.05,o.y));
-      float t=length(b.xyz);vec3 k=b.xyz/t;
+      float s=a.z*grow,t=length(b.xyz);vec3 k=b.xyz/t;
       N=turn(n,k,t*time+b.w);C=c;
       gl_Position=vec4((o+turn(p,k,t*time+b.w).xy*s)*toClip+vec2(0.,area.w),0.,1.);
     }`,`
@@ -288,13 +287,13 @@ function setup(){
     vec3 R(vec3 v){float x=v.x*rot.x+v.z*rot.y,z=v.z*rot.x-v.x*rot.y,y=v.y*rot.z-z*rot.w;return vec3(x*cos(tilt)-y*sin(tilt),x*sin(tilt)+y*cos(tilt),v.y*rot.w+z*rot.z);}
     vec4 lens(vec3 q){float d=(4.6-q.z)/4.6;return vec4(put.xy*d+q.xy*put.zw,-q.z*.3*d,d);}`;
   words3=program(`
-    attribute vec3 p,n,d,off,c;attribute vec4 k;uniform float T,chosen,lift;varying vec4 S;varying vec2 V;${TURN}
+    attribute vec3 p,n,d,off,c,k;uniform float T;varying vec4 S;varying vec2 V;${TURN}
     void main(){
-      float e=1.-pow(1.-clamp((T-k.z)/2.,0.,1.),4.),up=abs(k.w-chosen)<.5?lift:0.;
-      vec3 q=R((p+d)*(1.+.05*up)+off*(1.-e)),m=R(n),o=R(p);
+      float e=1.-pow(1.-clamp((T-k.z)/2.,0.,1.),4.);
+      vec3 q=R(p+d+off*(1.-e)),m=R(n),o=R(p);
       float face=dot(m,normalize(vec3(-o.xy,4.6-o.z)));
       float light=max(0.,dot(m,vec3(-.3,.42,.86)));
-      S=vec4(mix(c,vec3(1.,.96,.9),.55*up),min(1.,.42+.78*light+.5*up)*clamp(face*6.,0.,1.)*min(1.,e*1.6));V=k.xy;
+      S=vec4(c,min(1.,.42+.78*light)*clamp(face*6.,0.,1.)*min(1.,e*1.6));V=k.xy;
       gl_Position=face<.02?vec4(9.,9.,9.,1.):lens(q);
     }`,`varying vec4 S;varying vec2 V;uniform sampler2D img;uniform float alpha;
     void main(){float a=texture2D(img,V).a*S.a*alpha;if(a<.01)discard;gl_FragColor=vec4(S.rgb*a,a);}`);
@@ -303,12 +302,12 @@ function setup(){
     varying vec3 G;uniform float alpha;
     void main(){float e=smoothstep(0.,.3,G.x);vec3 c=mix(vec3(.2,.02,.08),vec3(.58,.07,.22),.25+.75*max(0.,G.y));gl_FragColor=vec4(c*(.55+.45*e),1.)*.93*alpha;}`);
   // --- атласная лента, на которой держатся букеты ---
-  loop=program(`attribute vec2 q;uniform vec4 oval;uniform vec2 px,wide;uniform float spin,time,times;varying vec3 G;varying vec2 V;
+  loop=program(`attribute vec2 q;uniform vec4 oval;uniform vec3 view;uniform vec2 px,wide;uniform float spin,time,times;varying vec3 G;varying vec2 V;
     void main(){
       float a=q.x*6.28318,u=cos(a),s=1./(1.+.45*(1.-u)),w=(q.y-.5);
       vec2 k=vec2(oval.z*sin(a)*sqrt(s),oval.w*u)*(1.+w*wide.x)+vec2(0.,wide.y*s*sin(a*3.+time*.7));
       V=vec2((q.x-spin/6.28318)*times,q.y);G=vec3(u,w,a-spin);
-      gl_Position=vec4((oval.xy+k)*px*vec2(1.,-1.)+vec2(-1.,1.),0.,1.);
+      gl_Position=vec4(((oval.xy+k)*px*vec2(1.,-1.)+vec2(-1.,1.))*view.x+view.yz,0.,1.);
     }`,`varying vec3 G;varying vec2 V;uniform sampler2D img;uniform float alpha;
     void main(){
       float t=texture2D(img,V).a,f=.5+.5*sin(G.z*9.+G.y*2.),e=smoothstep(.5,.42,abs(G.y));
@@ -346,23 +345,23 @@ const bind=(pr,name,t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEX
 /* ---------- сердце ---------- */
 let heart=null; // слова, вершины и картинка с фразами
 function makeHeart(){
-  const {PHRASES,COLORS,SIZE}=Heart,SH=56,wide=2048,c=document.createElement('canvas'),g=c.getContext('2d');
-  const font='800 37px Nunito,system-ui,"Noto Sans",sans-serif';g.font=font;
-  let x=0,y=0;const spots=PHRASES.map(([t])=>{const w=Math.ceil(g.measureText(t).width)+6;if(x+w>wide){x=0;y+=SH}const o={x,y,w,len:w/SH*SIZE};x+=w;return o});
-  c.width=wide;c.height=y+SH>1024?2048:1024;g.font=font;g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
+  const {PHRASES,COLORS,SIZE}=Heart,big=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=4096?2:1,SH=56*big,wide=2048*big,c=document.createElement('canvas'),g=c.getContext('2d');
+  const font=`800 ${37*big}px Nunito,system-ui,"Noto Sans",sans-serif`;g.font=font;
+  let x=0,y=0;const spots=PHRASES.map(([t])=>{const w=Math.ceil(g.measureText(t).width)+6*big;if(x+w>wide){x=0;y+=SH}const o={x,y,w,len:w/SH*SIZE};x+=w;return o});
+  c.width=wide;c.height=(y+SH>1024*big?2048:1024)*big;g.font=font;g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
   PHRASES.forEach(([t],i)=>g.fillText(t,spots[i].x+spots[i].w/2,spots[i].y+SH/2+1));
   const words=Heart.lay(spots.map(s=>s.len)),v=[],idx=[],colors=COLORS.map(hex);
-  words.forEach((w,j)=>{const s=spots[w.id];for(const t of w.strips){
-    const b=v.length/19,h=s.len/t.of/2*1.02;
+  words.forEach(w=>{const s=spots[w.id];for(const t of w.strips){
+    const b=v.length/18,h=s.len/t.of/2*1.02;
     for(const [a,e] of [[-1,-1],[1,-1],[-1,1],[1,1]])
-      v.push(...t.p,...t.n,...[0,1,2].map(i=>t.r[i]*a*h+t.up[i]*e*SIZE/2),...w.off,...colors[w.id%5],(s.x+s.w*(t.i+(a+1)/2)/t.of)/wide,(s.y+SH*(1-(e+1)/2))/c.height,w.delay,j);
+      v.push(...t.p,...t.n,...[0,1,2].map(i=>t.r[i]*a*h+t.up[i]*e*SIZE/2),...w.off,...colors[w.id%5],(s.x+s.w*(t.i+(a+1)/2)/t.of)/wide,(s.y+SH*(1-(e+1)/2))/c.height,w.delay);
     idx.push(b,b+1,b+2,b+1,b+3,b+2);
   }});
   const nu=72,nv=48,tri=[];for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i;tri.push(a,a+1,a+nu+1,a+1,a+nu+2,a+nu+1)}
   // надпись на ленте
   const l=document.createElement('canvas');l.width=2048;l.height=64;const q=l.getContext('2d');q.font='800 40px Nunito,system-ui,sans-serif';q.fillStyle='#fff';q.textBaseline='middle';
   const line=LOVE.map(t=>t.replace('♥','♥\uFE0E')).join('  ')+'  ';q.scale(2048/q.measureText(line).width,1);q.fillText(line,0,34);
-  heart={words,v:new Float32Array(v),idx:new Uint32Array(idx),solid:new Float32Array(Heart.solid(nu,nv,.075)),tri:new Uint32Array(tri),c,l,T:0,yaw:-.5,pitch:.08,vy:0,chosen:-1,lift:0,next:0,rest:0};
+  heart={v:new Float32Array(v),idx:new Uint32Array(idx),solid:new Float32Array(Heart.solid(nu,nv,.075)),tri:new Uint32Array(tri),c,l,T:0,yaw:-.5,pitch:.08,vy:0,rest:0,held:false};
   heartToGpu();
 }
 function heartToGpu(){
@@ -374,16 +373,15 @@ const LEAN=-.12; // сердце чуть наклонено набок
 function drawHeart(x,y,s,alpha){
   const h=heart;gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
   for(const pr of [core,words3]){
-    gl.useProgram(pr.p);const yaw=h.yaw+(h.sway||0);
-    gl.uniform4f(pr.u.rot,cos(yaw),sin(yaw),cos(h.pitch),sin(h.pitch));gl.uniform1f(pr.u.tilt,LEAN);
-    gl.uniform4f(pr.u.put,x/W*2-1,1-y/H*2,s/W*2,s/H*2);
+    gl.useProgram(pr.p);gl.uniform4f(pr.u.rot,cos(h.yaw),sin(h.yaw),cos(h.pitch),sin(h.pitch));gl.uniform1f(pr.u.tilt,LEAN);
+    gl.uniform4f(pr.u.put,(x/W*2-1)*zoom.k+zoom.x,(1-y/H*2)*zoom.k+zoom.y,s/W*2*zoom.k,s/H*2*zoom.k);
     if(pr===core){
       gl.uniform1f(core.u.alpha,alpha*smooth(.9,2.6,h.T));attrs(core,coreBuf,24,[['p',3,0],['n',3,12]]);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,coreIdx);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);
       gl.drawElements(gl.TRIANGLES,h.tri.length,gl.UNSIGNED_INT,0);gl.disable(gl.CULL_FACE);
     }else{
-      gl.uniform1f(pr.u.T,h.T);gl.uniform1f(pr.u.alpha,alpha);gl.uniform1f(pr.u.chosen,h.chosen);gl.uniform1f(pr.u.lift,h.lift);bind(pr,'img',heartTex,0);
-      attrs(pr,wordBuf,76,[['p',3,0],['n',3,12],['d',3,24],['off',3,36],['c',3,48],['k',4,60]]);
+      gl.uniform1f(pr.u.T,h.T);gl.uniform1f(pr.u.alpha,alpha);bind(pr,'img',heartTex,0);
+      attrs(pr,wordBuf,72,[['p',3,0],['n',3,12],['d',3,24],['off',3,36],['c',3,48],['k',3,60]]);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,wordIdx);gl.depthMask(false);gl.drawElements(gl.TRIANGLES,h.idx.length,gl.UNSIGNED_INT,0);gl.depthMask(true);
     }
   }
@@ -392,7 +390,7 @@ function drawHeart(x,y,s,alpha){
 
 /* ---------- букет → буквы ---------- */
 const VW=2.8,VH=4,NONE=[1,0,0,0,1,0,0,0,1]; // окно вокруг букета в единицах сцены
-const items=BOUQUETS.map((b,i)=>({b,i,open:0,T:calm?9:0,ready:false,shown:false,fg:null,bg:null}));
+const items=BOUQUETS.map((b,i)=>({b,i,T:calm?9:0,ready:false,shown:false,fg:null,bg:null}));
 let slot=null,stage=null; // мелкая сетка для ленты и подробная для раскрытого букета
 function grid(cols,rows){
   const o={cols,rows};for(const n of ['color','info'])o[n]=shot(cols*SX,rows*SY,gl.NEAREST,true);
@@ -409,8 +407,8 @@ const tapeFit=new Float32Array(9);
 // Снимает букет под нужным углом и превращает каждую клетку в букву с двумя цветами
 function pose(b,fine,g,out,rowUnit,colUnit,T,yaw,pitch,air){
   const s=b.shape,u=scene.u,green=foliage(b,fine),draw=(m,id)=>{gl.uniform1f(u.id,id);gl.uniform1f(u.mark,id);gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_INT,m.first*4)};
-  const sheets=[part(b.wrap+'O',fine,s.outer),part(b.wrap+'I',fine,s.inner)],tie=part('bow',fine,bow);
-  const belt=b.wrap==='box'?part('belt',fine,()=>band(.642,-.62,.13)):part('band',fine,()=>band(.18,-1.02,.14));
+  const sheets=[s.outer,s.inner].map((fn,i)=>fn&&part(b.wrap+i,fine,fn)),tie=s.bow&&part('bow',fine,bow);
+  const belt=s.belt&&part('belt'+s.belt,fine,()=>band(...s.belt));
   const seen=b.heads.map(h=>flower(h.kind,fine));
   upload();
   gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.useProgram(scene.p);
@@ -423,9 +421,9 @@ function pose(b,fine,g,out,rowUnit,colUnit,T,yaw,pitch,air){
     b.heads.forEach((h,i)=>{gl.uniformMatrix3fv(u.basis,false,h.basis);gl.uniform3f(u.at,...h.c);gl.uniform3fv(u.pal,h.paint);gl.uniform1f(u.born,h.born);draw(seen[i],BLOOM+h.word)});
     gl.uniformMatrix3fv(u.basis,false,NONE);gl.uniform3f(u.at,0,0,0);
     for(const o of green){gl.uniform3fv(u.pal,o.paint);gl.uniform1f(u.born,o.born);draw(o,o.spray?SPRAY:LEAF)}
-    gl.uniform1f(u.born,0);gl.uniform1f(u.pattern,b.pattern||0);sheets.forEach((m,i)=>{gl.uniform3fv(u.pal,b.sheets[i]);draw(m,PAPER)});gl.uniform1f(u.pattern,0);
-    gl.uniform3fv(u.pal,b.tape);gl.uniform1f(u.born,2.6);draw(belt,RIBBON);
-    const [k,x,y,z]=s.bow;tapeFit.fill(0);tapeFit[0]=tapeFit[4]=tapeFit[8]=k;gl.uniformMatrix3fv(u.basis,false,tapeFit);gl.uniform3f(u.at,x,y,z);draw(tie,RIBBON);
+    gl.uniform1f(u.born,0);gl.uniform1f(u.pattern,b.pattern||0);sheets.forEach((m,i)=>{if(m){gl.uniform3fv(u.pal,b.sheets[i]);draw(m,PAPER)}});gl.uniform1f(u.pattern,0);
+    gl.uniform3fv(u.pal,b.tape);gl.uniform1f(u.born,2.6);if(belt)draw(belt,RIBBON);
+    if(!tie)return;const [k,x,y,z]=s.bow;tapeFit.fill(0);tapeFit[0]=tapeFit[4]=tapeFit[8]=k;gl.uniformMatrix3fv(u.basis,false,tapeFit);gl.uniform3f(u.at,x,y,z);draw(tie,RIBBON);
   });
   gl.disable(gl.DEPTH_TEST);
   const R=max(1.6,.085/colUnit);
@@ -436,24 +434,22 @@ function pose(b,fine,g,out,rowUnit,colUnit,T,yaw,pitch,air){
 }
 
 /* ---------- раскладка на экране ---------- */
-let W,H,D,capH,L={}; // L — где лента, сердце и раскрытый букет
-const back1=1/1.45,deepest=1/1.9; // размер сбоку и сзади
+let W,H,D,L={}; // L — где лента и сердце; fu и big — размер, при котором букет или сердце занимают весь экран
+const beside=1/1.45,behind=1/1.9; // размер букета сбоку и сзади
 function resize(){
   D=clamp(devicePixelRatio||1,2,3);W=innerWidth;H=innerHeight;
   cv.width=round(W*D);cv.height=round(H*D);
-  capH=document.querySelector('.cap').offsetHeight;const free=H-capH-22;
-  // лента: спереди крупнее, сзади мельче и выше; между ними остаётся место сердцу
-  const u=min(W/6.7,free/8.5),B=(free-10-1.8*u*(1+deepest))/2,A=min((W/2-.72*u+6)/sqrt(back1),B*3.1),y=8+1.8*u*deepest+B;
-  const gap=2*B-1.8*u*(1+deepest);
-  L={u,A,B,x:W/2,y,hs:min((A*sqrt(back1)-.62*u-4)/1.17,gap/2.3,W/3),
-    fx:W/2,fy:free/2+6,fu:min(W/2.6,free/3.95),big:min(W/2.8,free/3.05)};
-  L.hy=y-.9*u*(1-deepest)+.13*L.hs;
-  // подробная сетка: буква занимает целое число пикселей экрана
-  const ch=max(5,round(L.fu*D*VH/250)),cw=max(3,round(ch*.62)),px=L.fu*D;
-  const fall=max(7,round(L.fu*D*3.8/165));L.fall=[max(4,round(fall*.62)),fall];
+  // спереди букеты крупнее, сзади мельче и выше; между ними остаётся место сердцу
+  const u=min(W/5.9,H/8.7),room=(H-20-1.8*u*(1+behind))/2,A=min((W/2-.84*u)/sqrt(beside),room*3.1),B=min(room,A*1.75);
+  const y=H/2-.9*u*(1-behind),gap=2*B-1.8*u*(1+behind);
+  L={u,A,B,x:W/2,y,hs:min((A*sqrt(beside)-.62*u-2)/1.17,gap/2.3,W/3),fu:min(W/2.5,H/4),big:min(W/2.6,H/2.9)};
+  L.hy=y-.9*u*(1-behind)+.13*L.hs;
+  // подробная сетка: в полный рост буква занимает целое число пикселей экрана
+  const px=L.fu*D,ch=max(5,round(px*VH/250)),cw=max(3,round(ch*.62)),fall=max(7,round(px*3.8/165));
+  L.fall=[max(4,round(fall*.62)),fall];
   for(const o of [slot,stage])if(o)Object.values(o).forEach(drop);
-  for(const o of items){drop(o.fg);drop(o.bg);o.shown=false}
-  stage=grid(Math.ceil(VW*px/cw),Math.ceil(VH*px/ch));stage.ch=ch;stage.cw=cw;stage.row=ch/px;stage.col=cw/px;
+  for(const o of items){drop(o.fg);drop(o.bg);o.shown=o.staged=false}
+  stage=grid(Math.ceil(VW*px/cw),Math.ceil(VH*px/ch));stage.row=ch/px;stage.col=cw/px;
   for(const n of ['fg','bg'])stage[n]=shot(stage.cols,stage.rows,gl.NEAREST);
   for(const n of ['glow','haze'])stage[n]=shot(Math.ceil(stage.cols/2),Math.ceil(stage.rows/2),gl.LINEAR);
   const rows=round(clamp(VH*u/1.9,96,150)),row=VH/rows,col=row*.62;
@@ -467,57 +463,69 @@ function resize(){
 /* ---------- кадр ---------- */
 const TILT=.2,SWAY=.4,BASE=calm?0:.1; // BASE — скорость ленты
 const zoom={k:1,x:0,y:0,K:1,X:0,Y:0}; // большие буквы — куда стремимся
-const view3={yaw:0,pitch:TILT,vy:0,vp:0,held:false}; // как повёрнут раскрытый букет
+const view3={yaw:0,pitch:TILT,vy:0,vp:0,held:false}; // как повёрнут букет, который рассматривают вблизи
 const belt={a:0,v:BASE,held:false}; // поворот ленты
-let focus=-1,away=0,last=0,t0=0,air=0,phase=0,alive=calm?0:1,lag=16,odd=0,turn=0;
+let target=-1; // что рассматривают вблизи: номер букета, HEART или −1
+let away=0,last=0,t0=0,air=0,phase=0,alive=calm?0:1,lag=16,odd=0,turn=0; // away — насколько растаяло всё остальное
 const jobs=[]; // что ещё построить: по одной детали за кадр, чтобы лента не дёргалась
 for(const o of items)jobs.push(()=>{new Set(o.b.heads.map(h=>h.kind)).forEach(k=>flower(k));foliage(o.b);o.ready=true});
 const fineOf=b=>[...new Set(b.heads.map(h=>h.kind))].map(k=>()=>flower(k,true)).concat(()=>{foliage(b,true);b.fine=true});
 for(const o of items)jobs.push(...fineOf(o.b));
-const spotOf=(o,a)=>{ // где букет на ленте
-  const u=cos(a),s=1/(1+.45*(1-u)),w=1+.55*away;
-  return {x:L.x+L.A*sin(a)*sqrt(s)*w,y:L.y+L.B*u*w,u:L.u*s,z:u,a};
+const spotOf=i=>{ // где букет на ленте
+  const a=belt.a+i*2*PI/N,u=cos(a),s=1/(1+.45*(1-u));
+  return {x:L.x+L.A*sin(a)*sqrt(s),y:L.y+L.B*u,u:L.u*s,z:u,a};
 };
 function frame(now){
   requestAnimationFrame(frame);
   if(!t0)t0=last=now;
   const real=(now-last)/1000,dt=min(real,.05),time=(now-t0)/1000;last=now;
   lag+=(min(real,.1)*1000-lag)*.05;odd++;
-  const begin=performance.now();while(jobs.length&&performance.now()-begin<(focus>=0?5:9))jobs.shift()();
-  const step=k=>calm?1:1-exp(-dt*k);
-  for(const a of ['k','x','y'])zoom[a]+=(zoom[a.toUpperCase()]-zoom[a])*step(14);
-  if(!belt.held){belt.v+=((focus<0?BASE:0)-belt.v)*step(focus<0?1.1:4);belt.a+=belt.v*dt}
-  away+=((focus<0?0:1)-away)*step(5.5);
-  const v=view3;alive+=((calm||v.held?0:1)-alive)*min(1,dt*3); // букет покачивается, только пока его не крутят
-  phase+=dt*alive*.6;air+=dt*(calm?0:1);
+  const begin=performance.now();while(jobs.length&&performance.now()-begin<(target>=0?5:9))jobs.shift()();
+  const step=k=>calm?1:1-exp(-dt*k),close=target>=0&&target<N,v=view3;
+
+  // пока рассматривают букет, лента ждёт, а сам он продолжает поворачиваться
+  if(!belt.held){
+    const from=close?spotOf(target):null;
+    belt.v+=((close?0:BASE)-belt.v)*step(close?7:1.1);belt.a+=belt.v*dt;
+    if(from){ // букет не уезжает из-под мышки
+      const to=spotOf(target),dx=(to.x-from.x)/W*2,dy=(from.y-to.y)/H*2;
+      zoom.X-=dx*zoom.K;zoom.x-=dx*zoom.k;zoom.Y-=dy*zoom.K;zoom.y-=dy*zoom.k;
+    }
+  }
+  for(const a of ['k','x','y'])zoom[a]+=(zoom[a.toUpperCase()]-zoom[a])*step(11);
+  const full=target<0?2:(target===HEART?L.big/L.hs:L.fu/spotOf(target).u)-1;away=target<0?0:smooth(1+.12*full,1+.7*full,zoom.k); // к полному росту вокруг уже пусто
+  alive+=((calm||v.held?0:1)-alive)*min(1,dt*3);phase+=dt*alive*.6;air+=dt*(calm?0:1);
   if(!v.held){v.yaw+=v.vy*dt;v.pitch=clamp(v.pitch+v.vp*dt,-.2,.9);v.vy*=exp(-dt*2.8);v.vp*=exp(-dt*4)}
+  if(target>=0&&zoom.K<1.1){ // отдалили — букет встаёт на своё место в ленте
+    v.yaw-=2*PI*round(v.yaw/2/PI);v.yaw-=v.yaw*step(7);v.pitch+=(TILT-v.pitch)*step(7);v.vy=v.vp=0;
+    if(zoom.k<1.01&&abs(v.yaw)<.02)leave();
+  }
 
   // где каждый букет и что из них пора перерисовать
-  const list=items.map(o=>{
-    o.open+=((focus===o.i?1:0)-o.open)*step(5.5);if(o.open<.002)o.open=0;
+  const main=close&&target>=0?items[target]:null;
+  for(const o of items){
     if(o.ready&&!calm&&time>.3+.16*((o.i*7)%N))o.T+=dt;
-    const p=spotOf(o,belt.a+o.i*2*PI/N),e=o.open;
-    return Object.assign(o,{x:p.x+(L.fx-p.x)*e,y:p.y+(L.fy-p.y)*e,u:p.u*pow(L.fu/p.u,e),z:p.z,a:p.a,alpha:max(focus===o.i?1:0,e,1-away*1.25),
-      yaw:.5*sin(p.a)+(calm?0:.3*sin(time*.55+o.i*1.7))});
-  });
-  const main=focus>=0&&focus<N?items[focus]:null;
-  if(main&&main.ready&&(lag<26||odd%2)){
-    pose(main.b,!!main.b.fine,stage,stage,stage.row,stage.col,main.T,v.yaw+main.yaw*(1-main.open)+SWAY*sin(phase)*main.open*(calm?0:1),v.pitch+.03*sin(phase*1.7),air);main.staged=true;
+    Object.assign(o,spotOf(o.i));o.alpha=o===main?1:1-away;
+    o.yaw=.5*sin(o.a)+(calm?0:.3*sin(time*.55+o.i*1.7));
+  }
+  if(main&&main.ready&&(lag<26||odd%2||!main.staged)){
+    pose(main.b,!!main.b.fine,stage,stage,stage.row,stage.col,main.T,v.yaw+main.yaw*(1-away)+(calm?0:SWAY*sin(phase)*away),v.pitch+.03*sin(phase*1.7)*away,air+main.i);main.staged=true;
   }
   let left=lag<20?4:lag<28?3:2;
-  const wait=list.filter(o=>o!==main&&o.ready&&o.alpha>.01);
-  for(const o of wait.filter(o=>!o.shown))if(left>-2){left--;pose(o.b,false,slot,o,slot.row,slot.col,o.T,o.yaw,TILT,air+o.i);o.shown=true}
-  for(let i=0;i<N&&left>0;i++){const o=items[turn=(turn+1)%N];if(!wait.includes(o)||(calm&&o.still===belt.a))continue;left--;o.still=belt.a;pose(o.b,false,slot,o,slot.row,slot.col,o.T,o.yaw,TILT,air+o.i)}
+  const redraw=o=>{left--;pose(o.b,false,slot,o,slot.row,slot.col,o.T,o.yaw,TILT,air+o.i);o.shown=true;o.still=belt.a};
+  const wait=items.filter(o=>o!==main&&o.ready&&o.alpha>.01);
+  for(const o of wait)if(!o.shown&&left>-2)redraw(o);
+  for(let i=0;i<N&&left>0;i++){const o=items[turn=(turn+1)%N];if(wait.includes(o)&&!(calm&&o.still===belt.a))redraw(o)}
 
   const clip=(x,y,w,h)=>[x/cv.width*2-1,1-(y+h)/cv.height*2,w/cv.width*2,h/cv.height*2];
   // лепестки рисуются в маленькую картинку: слева дальние, справа ближние
   gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);
-  const {gc,gr}=L,[cw,ch]=L.fall,unit=L.fu;
+  const {gc,gr}=L,[cw,ch]=L.fall,unit=L.fu,mid=gr*ch/2;
   gl.bindTexture(gl.TEXTURE_2D,null);gl.bindFramebuffer(gl.FRAMEBUFFER,fallFbo);gl.viewport(0,0,gc*4,gr*2);gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(petals.p);const mid=gr*ch/2;
-  gl.uniform4f(petals.u.area,W/2/unit*1.02,L.fy/unit+.2,H/unit+.4,(mid-L.fy*D)/mid);
+  gl.useProgram(petals.p);
+  gl.uniform4f(petals.u.area,W/2/unit*1.02,H/2/unit+.2,H/unit+.4,(mid-H/2*D)/mid);
   gl.uniform2f(petals.u.toClip,2*unit*D/(gc*cw),2*unit*D/(gr*ch));
-  gl.uniform2f(petals.u.cap,h1.offsetWidth/2/unit,(L.fy-H+capH)/unit);gl.uniform1f(petals.u.time,calm?20:time+20);gl.uniform1f(petals.u.grow,.6+.4*away);
+  gl.uniform1f(petals.u.time,calm?20:time+20);gl.uniform1f(petals.u.grow,.6+.4*away);
   attrs(petals,looseBuf,68,[['p',3,0],['n',3,12],['c',3,24],['a',4,36],['b',4,52]]);
   gl.viewport(0,0,gc*2,gr*2);gl.drawArrays(gl.TRIANGLES,0,backCount);
   gl.viewport(gc*2,0,gc*2,gr*2);gl.drawArrays(gl.TRIANGLES,backCount,loose.length/17-backCount);
@@ -526,123 +534,99 @@ function frame(now){
   gl.viewport(0,0,cv.width,cv.height);gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   const view=[zoom.k,zoom.x,zoom.y];
-  const rain=side=>{
+  const rain=side=>{ // лепестки летят перед экраном и вместе с букетом не растут
     gl.useProgram(fall.p);bind(fall,'img',fallTex,1);bind(fall,'atlas',atlasTex,0);
-    gl.uniform4f(fall.u.box,...clip(0,0,gc*cw,gr*ch));gl.uniform3f(fall.u.view,...view);gl.uniform2f(fall.u.grid,gc,gr);
-    gl.uniform1f(fall.u.cell,ch*zoom.k);gl.uniform1f(fall.u.asp,cw/ch);gl.uniform1f(fall.u.side,side);gl.uniform1f(fall.u.alpha,calm?1:min(1,time));quad(fall);
+    gl.uniform4f(fall.u.box,...clip(0,0,gc*cw,gr*ch));gl.uniform3f(fall.u.view,1,0,0);gl.uniform2f(fall.u.grid,gc,gr);
+    gl.uniform1f(fall.u.cell,ch);gl.uniform1f(fall.u.asp,cw/ch);gl.uniform1f(fall.u.side,side);gl.uniform1f(fall.u.alpha,calm?1:min(1,time));quad(fall);
   };
   const band=half=>{ // половина ленты: 0 — ближняя, 1 — дальняя
     if(!heart||away>.98)return;
-    gl.useProgram(loop.p);bind(loop,'img',loopTex,0);
-    gl.uniform4f(loop.u.oval,L.x,L.y,L.A*(1+.55*away),L.B*(1+.55*away));gl.uniform2f(loop.u.px,2/W,2/H);gl.uniform2f(loop.u.wide,clamp(L.u*.36/min(L.A,L.B),.05,.13),L.u*.05);
+    gl.useProgram(loop.p);bind(loop,'img',loopTex,0);gl.uniform3f(loop.u.view,...view);
+    gl.uniform4f(loop.u.oval,L.x,L.y,L.A,L.B);gl.uniform2f(loop.u.px,2/W,2/H);gl.uniform2f(loop.u.wide,clamp(L.u*.36/min(L.A,L.B),.05,.13),L.u*.05);
     gl.uniform1f(loop.u.spin,belt.a);gl.uniform1f(loop.u.time,calm?0:time);gl.uniform1f(loop.u.alpha,(1-away)*smooth(.6,2,calm?9:time));
     gl.uniform1f(loop.u.times,max(2,round(PI*(L.A+L.B)/(L.u*.36*24))));
     attrs(loop,loopBuf,8,[['q',2,0]]);
     if(half)gl.drawArrays(gl.TRIANGLE_STRIP,80,162);else{gl.drawArrays(gl.TRIANGLE_STRIP,0,82);gl.drawArrays(gl.TRIANGLE_STRIP,240,82)}
   };
   const put=o=>{
-    if(!o.ready||o.alpha<.01)return;const s=o===main&&o.staged?stage:null,f=s||o,g=s||slot;if(!s&&!o.shown)return;
-    const rh=g.row*o.u*D,cwid=g.col*o.u*D,w=g.cols*cwid,h=g.rows*rh;let x=o.x*D-w/2,y=o.y*D-h/2;if(s&&o.open>.998){x=round(x);y=round(y)}
-    const box=clip(x,y,w,h);
+    const near=o===main&&o.staged,f=near?stage:o,g=near?stage:slot;if(!o.ready||o.alpha<.01||!(near||o.shown))return;
+    const w=g.cols*g.col*o.u*D,h=g.rows*g.row*o.u*D,box=clip(o.x*D-w/2,o.y*D-h/2,w,h);
     gl.useProgram(show.p);bind(show,'fgs',f.fg.t,1);bind(show,'bgs',f.bg.t,2);bind(show,'atlas',atlasTex,0);
     gl.uniform4f(show.u.box,...box);gl.uniform3f(show.u.view,...view);gl.uniform2f(show.u.grid,g.cols,g.rows);
-    gl.uniform1f(show.u.cell,rh*zoom.k);gl.uniform1f(show.u.asp,g.col/g.row);gl.uniform1f(show.u.time,calm?0:time+o.i*3);
-    gl.uniform1f(show.u.alpha,o.alpha);gl.uniform1f(show.u.light,mix([.62],[1],max(o.open,smooth(-1,.5,o.z)))[0]);quad(show);
-    if(s){
+    gl.uniform1f(show.u.cell,g.row*o.u*D*zoom.k);gl.uniform1f(show.u.asp,g.col/g.row);gl.uniform1f(show.u.time,calm?0:time+o.i*3);
+    gl.uniform1f(show.u.alpha,o.alpha);gl.uniform1f(show.u.light,.62+.38*max(near?away:0,smooth(-1,.5,o.z)));quad(show);
+    if(near&&away>0){
       gl.blendFunc(gl.ONE,gl.ONE);gl.useProgram(halo.p);bind(halo,'img',stage.glow.t,0);gl.uniform4f(halo.u.box,...box);gl.uniform3f(halo.u.view,...view);
-      gl.uniform1f(halo.u.alpha,o.open*(calm?1:.88+.12*sin(time*1.1))/max(1,zoom.k*.8));quad(halo);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform1f(halo.u.alpha,away*(calm?1:.88+.12*sin(time*1.1))/max(1,zoom.k*o.u/L.fu*.8));quad(halo);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     }
   };
-  const order=[...list].sort((a,b)=>a.z-b.z);
-  rain(0);band(1);
-  for(const o of order)if(o.z<0&&o!==main)put(o);
-  beatHeart(dt,time);
-  band(0);
-  for(const o of order)if(o.z>=0&&o!==main)put(o);
-  if(main)put(main);
+  const order=[...items].sort((a,b)=>a.z-b.z);
+  rain(0);band(1);band(0); // букеты висят перед лентой
+  for(const o of order)if(o.z<0)put(o);
+  if(heart)beat(dt,time);
+  for(const o of order)if(o.z>=0)put(o);
   rain(.5);
 }
-function beatHeart(dt,time){
-  const h=heart;if(!h)return;
-  const on=focus===HEART;h.T+=calm?9:dt;h.open=(h.open||0)+((on?1:0)-(h.open||0))*(calm?1:1-exp(-dt*5.5));
-  if(!h.held){h.yaw+=h.vy*dt;h.vy*=exp(-dt*2.2);h.rest+=dt;
+function beat(dt,time){
+  const h=heart;h.T+=calm?9:dt;
+  if(!h.held){ // отпустили — докручивается и снова покачивается лицом к зрителю
+    h.yaw+=h.vy*dt;h.vy*=exp(-dt*2.2);h.rest+=dt;h.pitch+=(.08-h.pitch)*min(1,dt*.8);
     if(h.rest>1.2&&abs(h.vy)<.3){h.yaw-=2*PI*round(h.yaw/2/PI);h.yaw+=((calm?0:.6*sin(time*.6))-h.yaw)*min(1,dt*1.6)}
-    h.pitch+=(.08-h.pitch)*min(1,dt*.8)}
-  h.lift+=((h.chosen<0||!on?0:1)-h.lift)*min(1,dt*6);
-  if(on&&time>h.next&&!h.held&&h.T>3){ // следующее слово — из тех, что сейчас спереди
-    const c=cos(h.yaw),s=sin(h.yaw),front=h.words.map((w,i)=>i).filter(i=>{const n=h.words[i].mid.n;return n[2]*c-n[0]*s>.8});
-    say(front[floor(Math.random()*front.length)],3.2,time);
   }
-  const alpha=on?1:max(h.open,1-away*1.25);if(alpha<.01)return;
-  const beat=calm?0:.018*pow(max(0,sin(time*2.2)),8);
-  h.x=L.x;h.y=L.hy+(L.fy+L.big*.17-L.hy)*h.open;h.s=(L.hs+(L.big-L.hs)*h.open)*(1+beat);h.now=time;
-  drawHeart(h.x,h.y,h.s,alpha);
-}
-// какое слово сердца показать в подписи
-function say(i,hold,time){
-  if(i===undefined)return;heart.chosen=i;heart.lift=0;heart.next=time+hold;const [t,lang]=Heart.PHRASES[heart.words[i].id];mosaic(h1,t);hint.textContent=lang;
+  const alpha=target===HEART?1:1-away;
+  if(alpha>.01)drawHeart(L.x,L.hy,L.hs*(1+(calm?0:.018*pow(max(0,sin(time*2.2)),8))),alpha);
 }
 
 /* ---------- управление ---------- */
-const h1=document.querySelector('h1'),hint=document.querySelector('.hint'),menu=document.querySelector('.one'),home=document.querySelector('.all');
-const TITLE='Эти букеты не завянут';
-function caption(){
-  const one=focus>=0;menu.hidden=!one;home.hidden=one;
-  if(focus!==HEART||!heart)mosaic(h1,one&&focus<N?BOUQUETS[focus].name:focus===HEART?'Я тебя люблю':TITLE);
-  hint.textContent=zoom.K>1.05?'Нажми, чтобы отдалить':focus===HEART?'На 160 языках':one?'Крути и приближай: он из слов':'Крути ленту и нажми на букет';
-  cv.setAttribute('aria-label',one?(focus<N?BOUQUETS[focus].name:'Сердце из слов «я тебя люблю»'):'Лента из десяти букетов вокруг сердца из слов');
+// Всё — одна картина, которую приближают туда, где мышка или пальцы. Отдалил до конца — снова лента.
+function hit(x,y){ // что нарисовано в точке экрана
+  x=((x/W*2-1-zoom.x)/zoom.k+1)*W/2;y=(1-(1-y/H*2-zoom.y)/zoom.k)*H/2;
+  const near=o=>abs(x-o.x)<1.05*o.u&&abs(y-o.y)<1.8*o.u,by=items.filter(o=>o.ready&&o.x).sort((a,b)=>b.z-a.z);
+  const front=by.find(o=>o.z>=0&&near(o));if(front)return front.i;
+  if(heart&&hypot(x-L.x,y-L.hy)<L.hs*1.15)return HEART;
+  const rear=by.find(near);return rear?rear.i:-1;
 }
-function look3(i){ // раскрыть букет i, сердце (HEART) или вернуться к ленте (−1)
-  if(i===focus)return;
-  zoomTo(1,W/2,H/2);if(focus>=0&&focus<N){items[focus].staged=false;items[focus].shown=false}
-  focus=i;Object.assign(view3,{yaw:0,pitch:TILT,vy:0,vp:0,held:false});phase=0;belt.held=false;
+function aim(i){ // теперь рассматриваем i
+  if(i===target)return;
+  if(target>=0&&target<N)items[target].shown=items[target].staged=false;
+  target=i;Object.assign(view3,{yaw:0,pitch:TILT,vy:0,vp:0,held:false});phase=0;
   if(i>=0&&i<N&&!items[i].b.fine)jobs.unshift(...fineOf(items[i].b));
-  if(i===HEART&&heart){heart.chosen=-1;heart.next=(heart.now||0)+2.4}
-  caption();
 }
-// у раскрытого букета свой адрес, поэтому кнопка «назад» возвращает к ленте
-const nameOf=i=>i===HEART?'#heart':'#'+(i+1),fromHash=()=>{const h=location.hash;if(h==='#heart')return HEART;const n=+h.slice(1);return n>=1&&n<=N?n-1:-1};
-function open(i){history[focus<0?'pushState':'replaceState']({inside:focus<0||!!(history.state&&history.state.inside)},'',nameOf(i));look3(i)}
-function close(){if(history.state&&history.state.inside)history.back();else{history.replaceState(null,'',location.pathname+location.search);look3(-1)}}
-addEventListener('popstate',()=>look3(fromHash()));
-const next=d=>open((focus+d+N+1)%(N+1));
-document.getElementById('prev').onclick=()=>next(-1);document.getElementById('next').onclick=()=>next(1);document.getElementById('back').onclick=close;
-
-function zoomTo(k,x,y){ // точка под пальцем остаётся на месте
-  k=clamp(k,1,7);const a=x/W*2-1,b=1-y/H*2,q=k/zoom.K;
+const deepest=()=>target<0?4:target===HEART?L.big*4/L.hs:L.fu*7/items[target].u; // предел приближения
+function zoomTo(k,x,y){ // точка под мышкой остаётся на месте
+  if(k>zoom.K&&away<.3){const i=hit(x,y);if(i>=0||zoom.K<1.1)aim(i)}
+  k=clamp(k,1,deepest());const a=x/W*2-1,b=1-y/H*2,q=k/zoom.K;
   zoom.X=a-(a-zoom.X)*q;zoom.Y=b-(b-zoom.Y)*q;zoom.K=k;pan(0,0);
 }
 function pan(dx,dy){
-  const m=zoom.K-1;zoom.X=clamp(zoom.X+dx/W*2,-m,m);zoom.Y=clamp(zoom.Y-dy/H*2,-m,m);
-  const near=zoom.K>1.05;if(near!==document.body.classList.contains('near')){document.body.classList.toggle('near',near);caption()}
+  const m=zoom.K-1,lim=m+.6*min(1,m);zoom.X=clamp(zoom.X+dx/W*2,-lim,lim);zoom.Y=clamp(zoom.Y-dy/H*2,-lim,lim);
+}
+function whole(i){ // показать букет или сердце целиком
+  aim(i);const o=i===HEART?{x:L.x,y:L.hy-.13*L.hs,u:L.hs}:spotOf(i);
+  zoom.K=max(1.2,(i===HEART?L.big:L.fu)/o.u);zoom.X=-(o.x/W*2-1)*zoom.K;zoom.Y=-(1-o.y/H*2)*zoom.K;pan(0,0);
+}
+// у букета свой адрес (#5), и на телефоне кнопка «назад» тоже отдаляет
+const fromHash=()=>{const h=location.hash;if(h==='#heart')return HEART;const n=+h.slice(1);return n>=1&&n<=N?n-1:-1};
+function leave(){
+  aim(-1);if(history.state&&history.state.inside)history.back();else if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+}
+addEventListener('popstate',()=>{const i=fromHash();if(i>=0)whole(i);else zoomTo(1,W/2,H/2)});
+function tap(x,y){
+  if(zoom.K>1.05)return zoomTo(1,x,y);
+  const i=hit(x,y);if(i<0)return;
+  if(!(history.state&&history.state.inside))history.pushState({inside:true},'',i===HEART?'#heart':'#'+(i+1));
+  whole(i);
 }
 function spin(dx,dy,ms){ // пиксели пальца → угол, плюс скорость для разгона
   const k=1000/max(8,ms);
-  if(focus===HEART){const h=heart,a=dx*.008;h.yaw+=a;h.pitch=clamp(h.pitch+dy*.006,-.9,.9);h.vy+=(clamp(a*k,-7,7)-h.vy)*.4;h.rest=0;return}
-  const v=view3,near=pow(zoom.K,-.7),a=dx*.0085*near,b=dy*.006*near;
+  if(target===HEART){const h=heart,g=pow(zoom.K*L.hs/L.big,-.7),a=dx*.008*g;h.yaw+=a;h.pitch=clamp(h.pitch+dy*.006*g,-.9,.9);h.vy+=(clamp(a*k,-7,7)-h.vy)*.4;h.rest=0;return}
+  const v=view3,g=pow(max(1,zoom.K*items[target].u/L.fu),-.7),a=dx*.0085*g,b=dy*.006*g;
   v.yaw+=a;v.pitch=clamp(v.pitch+b,-.2,.9);v.vy+=(clamp(a*k,-4.5,4.5)-v.vy)*.4;v.vp+=(clamp(b*k,-3,3)-v.vp)*.4;
 }
 function roll(x,y,dx,dy,ms){ // лента едет за пальцем в любой точке круга
   const rx=(x-L.x)/L.A,ry=(y-L.y)/L.B,r=rx*rx+ry*ry;
   const a=r>.12?(ry*dx/L.A-rx*dy/L.B)/max(r,.45):dx/L.A;
   belt.a+=a;belt.v+=(clamp(a*1000/max(8,ms),-5,5)-belt.v)*.4;
-}
-function hit(x,y){ // что под пальцем
-  const near=o=>abs(x-o.x)<1.05*o.u&&abs(y-o.y)<1.75*o.u,by=[...items].filter(o=>o.ready).sort((a,b)=>b.z-a.z);
-  const front=by.find(o=>o.z>=0&&near(o));if(front)return front.i;
-  if(heart&&hypot(x-L.x,y-L.hy)<L.hs*1.15)return HEART;
-  const rear=by.find(near);return rear?rear.i:-1;
-}
-function pickWord(x,y){ // слово сердца под пальцем
-  const h=heart,c=cos(h.yaw),s=sin(h.yaw),cp=cos(h.pitch),sp=sin(h.pitch);let best=-1,bd=30;
-  h.words.forEach((w,i)=>{for(const t of w.strips){const [a,b,d]=t.p,X=a*c+d*s,z=d*c-a*s,Y=b*cp-z*sp,Z=b*sp+z*cp,n=t.n;
-    if((n[2]*c-n[0]*s)*cp+n[1]*sp<.15)continue;const k=4.6/(4.6-Z)*h.s,q=hypot(h.x+(X*cos(LEAN)-Y*sin(LEAN))*k-x,h.y-(X*sin(LEAN)+Y*cos(LEAN))*k-y);if(q<bd){bd=q;best=i}}});
-  if(best>=0)say(best,6,h.now);return best>=0;
-}
-function tap(x,y){
-  if(focus<0){const i=hit(x,y);if(i>=0)open(i);return}
-  if(zoom.K>1.05)return zoomTo(1,W/2,H/2);
-  if(focus===HEART?!pickWord(x,y):abs(x-L.fx)>1.15*L.fu||abs(y-L.fy)>1.9*L.fu)close(); // мимо — обратно к ленте
 }
 const fingers=new Map();let down=null,span=0,moved=0;
 const spread=()=>{const [a,b]=[...fingers.values()];return {d:hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
@@ -654,15 +638,16 @@ cv.addEventListener('pointerdown',e=>{
 });
 cv.addEventListener('pointermove',e=>{
   const f=fingers.get(e.pointerId);if(!f)return;
-  if(fingers.size>=2&&focus>=0&&focus<N){
-    view3.held=false;const o=spread();f.x=e.clientX;f.y=e.clientY;const n=spread();
+  if(fingers.size>=2){
+    view3.held=belt.held=false;if(heart)heart.held=false;const o=spread();f.x=e.clientX;f.y=e.clientY;const n=spread();
     pan(n.x-o.x,n.y-o.y);zoomTo(zoom.K*n.d/max(20,span),n.x,n.y);span=max(20,n.d);return;
   }
   if(down&&hypot(e.clientX-down.x,e.clientY-down.y)>8)down.tap=false;
   if(down&&!down.tap){
     const dx=e.clientX-f.x,dy=e.clientY-f.y,ms=e.timeStamp-moved;
-    if(focus<0){if(!belt.held){belt.held=true;belt.v=0}roll(e.clientX,e.clientY,dx,dy,ms)}
-    else{if(focus===HEART){if(!heart.held){heart.held=true;heart.vy=0}}else if(!view3.held){view3.held=true;view3.vy=view3.vp=0}spin(dx,dy,ms)}
+    if(zoom.K<1.1){if(!belt.held){aim(-1);belt.held=true;belt.v=0}roll(e.clientX,e.clientY,dx,dy,ms)}
+    else if(target<0)pan(dx,dy);
+    else{const o=target===HEART?heart:view3;if(!o.held){o.held=true;o.vy=0;view3.vp=0}spin(dx,dy,ms)}
   }
   f.x=e.clientX;f.y=e.clientY;moved=e.timeStamp;
 });
@@ -675,37 +660,35 @@ cv.addEventListener('pointerup',e=>{
 });
 for(const n of ['pointercancel','pointerleave'])cv.addEventListener(n,e=>{fingers.delete(e.pointerId);if(!fingers.size)release()});
 cv.addEventListener('wheel',e=>{
-  e.preventDefault();const d=clamp(abs(e.deltaY)>abs(e.deltaX)?e.deltaY:e.deltaX,-120,120);
-  if(focus<0)belt.v=clamp(belt.v+d*.006,-4,4);else if(focus<N)zoomTo(zoom.K*exp(-d*.004),e.clientX,e.clientY);
+  e.preventDefault();const line=e.deltaMode?30:1,dx=e.deltaX*line,dy=e.deltaY*line;
+  if(abs(dx)>abs(dy)){if(zoom.K<1.1)belt.v=clamp(belt.v+dx*.006,-4,4);return} // вбок — крутить ленту
+  zoomTo(zoom.K*exp(-clamp(dy,-120,120)*(e.ctrlKey?.012:.0035)),e.clientX,e.clientY); // ctrl — щипок на тачпаде
 },{passive:false});
-addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&focus>=0){e.preventDefault();zoom.K>1.05?zoomTo(1,W/2,H/2):close();return}
-  if(document.activeElement!==cv)return;
-  if(e.key==='Enter'||e.key===' '){e.preventDefault();if(focus<0)open([...items].sort((a,b)=>b.z-a.z)[0].i);else zoom.K>1.05?zoomTo(1,W/2,H/2):close()}
+cv.addEventListener('keydown',e=>{
+  const far=zoom.K<1.1,centre=target<0?[W/2,H/2]:(o=>[((o.x/W*2-1)*zoom.K+zoom.X+1)*W/2,(1-(1-o.y/H*2)*zoom.K-zoom.Y)*H/2])(target===HEART?{x:L.x,y:L.hy}:spotOf(target));
+  const front=()=>[...items].sort((a,b)=>b.z-a.z)[0].i;
+  if(e.key==='Escape')zoomTo(1,...centre);
+  else if(e.key==='Enter'||e.key===' ')far?whole(front()):zoomTo(1,...centre);
+  else if(e.key==='+'||e.key==='=')far?whole(front()):zoomTo(zoom.K*1.4,...centre);
+  else if(e.key==='-')zoomTo(zoom.K/1.4,...centre);
   else if(/^Arrow/.test(e.key)){
-    e.preventDefault();const [x,y]={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-    if(focus<0)belt.v=clamp(belt.v+1.1*(x||y),-3,3);else if(focus===HEART)heart.vy+=2.5*x;else{view3.vy+=1.6*x;view3.vp+=1.6*y}
-  }
-  else if(focus>=0&&focus<N&&(e.key==='+'||e.key==='='))zoomTo(zoom.K*1.5,W/2,H*.3);
-  else if(focus>=0&&focus<N&&e.key==='-')zoomTo(zoom.K/1.5,W/2,H*.3);
+    const [x,y]={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if(far)belt.v=clamp(belt.v+1.1*(x||y),-3,3);else if(target===HEART)heart.vy+=2.5*x;else{view3.vy+=1.6*x;view3.vp+=1.6*y}
+  }else return;
+  e.preventDefault();
 });
 
 /* ---------- начало ---------- */
-const all=Heart.PHRASES.map(p=>p[0]).join('');
 if(gl){
   setup();
   cv.addEventListener('webglcontextlost',e=>e.preventDefault());
   cv.addEventListener('webglcontextrestored',()=>{slot=stage=null;for(const o of items)o.fg=o.bg=null;setup();resize()});
-}else hint.textContent='Этот браузер не показывает 3D. Открой страницу в Chrome или Safari.';
-// ждём шрифт, но не дольше двух секунд
-Promise.race([Promise.all([document.fonts.load('800 37px Nunito',all+LOVE.join('')),document.fonts.load('8px "Press Start 2P"','Эти букеты')]),new Promise(r=>setTimeout(r,2000))]).catch(()=>{}).then(()=>{
-  if(!gl){mosaic(h1,TITLE);return}
   let size='';
-  const fit=()=>{
-    const s=innerWidth+'x'+innerHeight;if(s===size)return;size=s;
-    h1.style.minHeight='';mosaic(h1,TITLE);h1.style.minHeight=h1.offsetHeight+'px';resize();zoomTo(1,0,0);caption();
-  };
+  const fit=()=>{const s=innerWidth+'x'+innerHeight;if(s===size)return;size=s;resize();Object.assign(zoom,{K:1,X:0,Y:0});if(target>=0)whole(target)};
   fit();addEventListener('resize',fit);
-  const i=fromHash();if(i>=0)look3(i);
-  requestAnimationFrame(frame);setTimeout(makeHeart,60);
-});
+  const i=fromHash();if(i>=0){if(i<N)belt.a=-i*2*PI/N;whole(i)}
+  requestAnimationFrame(frame);
+  // сердцу и надписи на ленте нужен шрифт; ждём его не дольше двух секунд
+  const text=Heart.PHRASES.map(p=>p[0]).join('')+LOVE.join('');
+  Promise.race([document.fonts.load('800 37px Nunito',text),new Promise(r=>setTimeout(r,2000))]).catch(()=>{}).then(()=>setTimeout(makeHeart,60));
+}else document.body.insertAdjacentHTML('beforeend','<p class="sorry">Этот браузер не показывает 3D. Открой страницу в Chrome или Safari.</p>');

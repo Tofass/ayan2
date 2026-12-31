@@ -281,7 +281,7 @@ function flower(kind,fine){
   }));
 }
 
-/* ---------- упаковки ---------- */
+/* ---------- формы ---------- */
 const KNOT=[0,-.95,0];
 // Бумажный лист: край top(c,s), ширина и глубина на высоте y, складки fold.
 // Краски: тень, свет, кайма, узор. У бумаги просвет — это яркость изнанки.
@@ -300,6 +300,21 @@ function tail(){
   patch(80,10,(u,v)=>{const a=-u*PI,q=.13+.22*pow(v,.8)+(.03*sin(a*9)+.012*sin(a*19+1))*v;return [cos(a)*q,-.95-.62*v+.03*sin(a*5)*v,sin(a)*q]},
     (u,v)=>mix(mix(A,B,clamp(.36+.3*v+.35*sin(u*PI*9)*v+.12*sin(u*PI*19+1)*v-.35*(1-smooth(0,.18,v)))),C,.9*smooth(.9,.93,v)));
 }
+// Тело вращения по точкам [радиус, высота] снизу вверх, между точками — плавно
+function lathe(pts,cols,rows,col){
+  patch(cols,rows,(u,v)=>{
+    const x=v*(pts.length-1),i=min(pts.length-2,floor(x)),t=x-i,g=k=>pts[max(0,min(pts.length-1,k))],a=u*PI;
+    const [r,y]=[0,1].map(q=>{const [p0,p1,p2,p3]=[i-1,i,i+1,i+2].map(k=>g(k)[q]);return p1+.5*t*(p2-p0+t*(2*p0-5*p1+4*p2-p3+t*(3*(p1-p2)+p3-p0)))});
+    return [cos(a)*r,y,sin(a)*r];
+  },col);
+}
+// Прут вдоль кривой c(v), лежащей в плоскости с нормалью w; turns — витки плетения
+function rod(c,w,r,turns,col,nu=9,nv=80){
+  patch(nu,nv,(u,v)=>{
+    const p=c(v),a=c(min(1,v+.004)),b=c(max(0,v-.004)),t=norm(a.map((x,i)=>x-b[i])),n=cross(w,t),q=u*PI,k=r*(turns?1+.24*cos(q*3+turns*v*6.283):1);
+    return [0,1,2].map(i=>p[i]+k*(cos(q)*n[i]+sin(q)*w[i]));
+  },(u,v)=>col(turns?.5+.5*cos(u*PI*3+turns*v*6.283):.5+.5*cos(u*PI),v));
+}
 // Кулёк: спереди края сходятся углом, сзади почти ровный край
 const rim=(lift,skew)=>(c,s)=>{const k=abs(c);return s>0?-.52+lift+.49*k/(1-.677*k)+skew*c*(1-k*k):1+lift-.24*(1-k*k)};
 const coneFold=(ph,k)=>(a,v)=>(.017*sin(a*17+ph)+.009*sin(a*31+2*ph)+.006*sin(a*53+v*4))*v*k;
@@ -308,25 +323,17 @@ const coneGirth=grow=>(y,s)=>{const h=y+.95;return [.13+grow+.5*h,.13+grow+(s>0?
 const collar=(lift,ph)=>(c,s,a)=>.06+lift+.05*sin(a*5+ph)+.03*sin(a*11+ph*2);
 const collarFold=ph=>(a,v)=>v*v*(.035*sin(a*9+ph)+.02*sin(a*17+2*ph))+.008*sin(a*41)*v;
 const collarGirth=grow=>y=>{const h=y+.95,w=.13+grow+.5*h+.09*h*h*h;return [w,w]};
-const WRAPS={
-  // hull: радиус у завязки и наклоны стенок, внутрь которых прижаты цветы; top — ровный край (−9 — край кулька)
-  cone:{hull:[.078,.5,.38,.4],top:-9,mid:0,size:1,bow:[1,0,0,0],
-    outer(){sheet(150,24,rim(0,.14),coneGirth(0),coneFold(0,1));tail()},inner(){sheet(150,24,rim(.075,-.1),coneGirth(-.052),coneFold(1.3,.5),1.3)}},
-  posy:{hull:[.05,.5,.5,.5],top:.25,mid:-.2,size:1.1,bow:[1,0,0,0],
-    outer(){sheet(150,20,collar(0,0),collarGirth(.035),collarFold(0));tail()},inner(){sheet(150,20,collar(.12,2),collarGirth(-.02),collarFold(2.1),1.3)}},
-  box:{hull:[.6,0,0,0],top:-.12,mid:-.13,size:1.2,bow:[.8,0,.21,.37],
-    outer(){ // шляпная коробка
-      look(.12,.4);
-      patch(110,16,(u,v)=>{const a=u*PI;return [cos(a)*.63,-1+.9*v,sin(a)*.63]},(u,v)=>dim(mix(A,B,.7+.3*smooth(0,.12,v)-.6*smooth(.72,.8,v)),1.12+.05*sin(u*PI*44)));
-      patch(60,4,(u,v)=>{const a=u*PI,r=.63*v;return [cos(a)*r,-1,sin(a)*r]},()=>dim(A,.7));
-    },inner(){ // крышка-ободок
-      look(.2,.5);
-      patch(110,4,(u,v)=>{const a=u*PI,r=.655+.008*sin(PI*v);return [cos(a)*r,-.26+.17*v,sin(a)*r]},(u,v)=>mix(mix(A,B,.95),C,smooth(.6,1,abs(2*v-1))));
-      patch(110,2,(u,v)=>{const a=u*PI,r=.655-.05*v;return [cos(a)*r,-.09,sin(a)*r]},()=>C);
-      patch(60,4,(u,v)=>{const a=-u*PI,r=.61;return [cos(a)*r,-.09-.3*v,sin(a)*r]},(u,v)=>dim(A,.5));
-    }},
-};
-// бант: петли с просветом, узел и длинные хвосты. Краски: блик, тень
+// Плетение: прутья через один то сверху, то снизу
+const weave=(a,v,rows)=>{const j=floor(min(.999,v)*rows),f=v*rows-j;return [sin(PI*clamp(f)),sin(a*22+(j%2)*PI)]};
+// Сердце, на которое смотрят спереди
+const outline=t=>[1.06*pow(abs(sin(t)),3)*Math.sign(sin(t)),(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t))/16+.08];
+const heartEdge=Array.from({length:90},(_,i)=>outline(i/45*PI));
+const inHeart=(x,y,k)=>{let q=false;heartEdge.forEach(([a,b],i)=>{const [c,d]=heartEdge[(i+89)%90],Y=(y+.12)/k-.12,X=x/k;if(b>Y!==d>Y&&X<(c-a)*(Y-b)/(d-b)+a)q=!q});return q};
+const VASE=[[.3,-1.3],[.33,-1.2],[.52,-.85],[.47,-.5],[.27,-.2],[.27,-.08],[.37,.04]];
+const loops=(k,x,y,z)=>[k,x,y+.94*k,z-.33*k]; // бант с узлом в точке x, y, z
+
+/* ---------- бант ---------- */
+// петли с просветом, узел и длинные хвосты. Краски: блик, тень
 function bow(){
   for(const s of [-1,1]){
     look(.32,.1);
@@ -354,15 +361,15 @@ const SPRIGS={
     }
   },
   euc(e,d){ // эвкалипт: круглые листья парами
-    const x=norm(cross(d,[.3,.1,1])),z=cross(x,d);mat.green=false;
+    const x=norm(cross(d,[.3,.1,1])),z=cross(x,d);
     tube(e.map((v,i)=>v-d[i]*.34),e.map((v,i)=>v+d[i]*.2),.008,()=>C,4,5);
     for(let i=0;i<6;i++)for(const s of [-1,1]){
-      const t=-.22+.085*i,R=.062-.005*i,o=e.map((v,j)=>v+d[j]*t),q=i%2?x:z,k=.8+.35*rnd();
-      patch(5,5,(u,v)=>{const l=R*2*v,w=u*R*1.05*sin(PI*(.06+.9*v));const p=i%2?z:x;return [0,1,2].map(j=>o[j]+q[j]*s*(l+.01)+d[j]*(l*.45)+p[j]*w)},(u,v)=>dim(mix(B,A,.35+.65*v-.4*bump(u,.13)),k));
+      const t=-.22+.085*i,R=.062-.005*i,o=e.map((v,j)=>v+d[j]*t),q=i%2?x:z,p=i%2?z:x,k=.8+.35*rnd();
+      patch(5,5,(u,v)=>{const l=R*2*v,w=u*R*1.05*sin(PI*(.06+.9*v));return [0,1,2].map(j=>o[j]+q[j]*s*(l+.01)+d[j]*(l*.45)+p[j]*w)},(u,v)=>dim(mix(B,A,.35+.65*v-.4*bump(u,.13)),k));
     }
   },
   lav(e,d){ // лаванда
-    mat.green=false;tube(e.map((v,i)=>v-d[i]*.4),e,.007,()=>E,4,4);
+    tube(e.map((v,i)=>v-d[i]*.4),e,.007,()=>E,4,4);
     for(let i=0;i<20;i++){const t=i/20,a=i*2.4,r=.026*(1-.6*t);ball([e[0]+d[0]*.3*t+cos(a)*r,e[1]+d[1]*.3*t,e[2]+d[2]*.3*t+sin(a)*r],.021*(1-.35*t),dim(mix(B,A,rnd()),.85+.3*rnd()),5,3,1.3)}
   },
   berry(e,d){ // ягоды
@@ -385,26 +392,144 @@ function blade(from,e,W,lit,late,start=.3){
     return [0,1,2].map(k=>from[k]+(e[k]-from[k])*q+sd[k]*w+(k===2?.05*(1-abs(u))*fold:0))},
     (u,v)=>mix(A,C,clamp(lit+.55*v-.34*bump(u,.13)+.12*cos(u*16+v*11))));
 }
+const stalk=(a,b,r=.026)=>tube(a,b,r,v=>mix(A,B,.1+.95*v),5,6);
+const stems=(b,from)=>{for(const h of b.heads){look(.14,.3,{late:clamp(h.born/3)});stalk(from,h.c.map((v,i)=>v-h.d[i]*.12))}};
+// листья и веточки между цветами круглой шапки
+const domeLeaves=(y0,R,Rz=R,tall=.62)=>{for(let i=0;i<38;i++){
+  const a=i*2.39996,q=i<22?1:.55+.4*rnd(),y=i<22?y0+.02+.2*rnd():y0+tall*sqrt(max(0,1-q*q))+.3;
+  blade([cos(a)*.1,y0-.3,sin(a)*.1],[cos(a)*R*q,y,sin(a)*Rz*q],.075+.035*rnd(),.2,.2*(i%5)/5,.2);
+}};
+const domeTwigs=(y0,R,Rz=R,tall=.95)=>(kind,grow)=>{const n=kind==='gyp'?34:20;for(let i=0;i<n;i++){
+  const a=i*2.39996+.7,q=sqrt((i+.5)/n);grow([cos(a)*R*q,y0+tall*sqrt(max(0,1-q*q*.93)),sin(a)*Rz*q],[cos(a)*q,1.1-.7*q,sin(a)*q]);
+}};
 // насколько можно отойти от оси на высоте y, чтобы остаться внутри кулька (1 — у самой бумаги)
 const inside=(x,y,z,lim)=>{const h=y+.95,q=hypot(x/(.13+.5*h),z/(.13+.39*h));return min(1,lim/max(q,.01))};
 const domeY=(x,z)=>1.5-.6*x*x-(z>-.35?(z+.35)*1.5:(-.35-z)*1.3);
 
+// hull: радиус у завязки и наклоны стенок, внутрь которых прижаты цветы и листья; top — высота края (−9 — край кулька).
+// mid и size — середина и размер в кадре; bow и belt — где бант и поясок; green и twigs — зелень и веточки.
+const FREE=[9,0,0,0],WRAPS={
+  cone:{hull:[.078,.5,.38,.4],top:-9,mid:0,size:1,bow:[1,0,0,0],belt:[.18,-1.02,.14],
+    outer(){sheet(150,24,rim(0,.14),coneGirth(0),coneFold(0,1));tail()},inner(){sheet(150,24,rim(.075,-.1),coneGirth(-.052),coneFold(1.3,.5),1.3)},
+    green(b){
+      stems(b,KNOT);
+      for(let i=0;i<46;i++){
+        const low=i<7,g=i*2.39996,q=.35+.6*sqrt(rnd()),X=low?(i/6-.5)*.7:cos(g)*q*.92,Z=low?.2:sin(g)*q*.72-.06;
+        const y=low?.05+.4*abs(X)+.12*rnd():domeY(X,Z)-.1+.16*rnd(),fit=inside(X,y,Z,.6);
+        blade(KNOT,[X*fit,y,Z*fit],low?.034:.06+.035*rnd(),low?i%2*.35+.15:.2,.2*(i%5)/5);
+      }
+    },
+    twigs(kind,grow){
+      for(let i=0;i<15;i++){const x=(i/14-.5)*1.9+(rnd()-.5)*.08;grow([x,1.66-.68*x*x+.13*rnd(),-.44],[x*.5,1,-.1])}
+      for(let i=0;i<8;i++){const x=(i/7-.5)*1.5;grow([x,1.24-.4*x*x+.1*rnd(),-.8+.12*x*x],[x*.5,1,-.4])}
+      for(const [x,y,z] of [[-.2,1.2,.02],[.22,1.17,.02],[-.62,1,.1],[.6,.95,.15],[-.42,.62,.42],[.33,.56,.42],[-.2,.72,.3],[.2,.35,.56],[-.2,.02,.6],[-.78,.8,.14],[.8,.82,.12]])grow([x,y,z],[x*.7,1,.5]);
+    }},
+  posy:{hull:[.05,.5,.5,.5],top:.25,mid:-.12,size:1.06,bow:[1,0,0,0],belt:[.18,-1.02,.14],
+    outer(){sheet(150,20,collar(0,0),collarGirth(.035),collarFold(0));tail()},inner(){sheet(150,20,collar(.12,2),collarGirth(-.02),collarFold(2.1),1.3)},
+    green(b){stems(b,[0,-.3,0]);domeLeaves(.4,.9)},twigs:domeTwigs(.4,.95)},
+  box:{hull:[.6,0,0,0],top:-.12,mid:-.13,size:1.2,bow:loops(.8,0,-.54,.63),belt:[.642,-.62,.13],
+    outer(){ // шляпная коробка
+      look(.12,.4);
+      patch(110,16,(u,v)=>{const a=u*PI;return [cos(a)*.63,-1+.9*v,sin(a)*.63]},(u,v)=>dim(mix(A,B,.7+.3*smooth(0,.12,v)-.6*smooth(.72,.8,v)),1.12+.05*sin(u*PI*44)));
+      patch(60,4,(u,v)=>{const a=u*PI,r=.63*v;return [cos(a)*r,-1,sin(a)*r]},()=>dim(A,.7));
+    },inner(){ // крышка-ободок
+      look(.2,.5);
+      patch(110,4,(u,v)=>{const a=u*PI,r=.655+.008*sin(PI*v);return [cos(a)*r,-.26+.17*v,sin(a)*r]},(u,v)=>mix(mix(A,B,.95),C,smooth(.6,1,abs(2*v-1))));
+      patch(110,2,(u,v)=>{const a=u*PI,r=.655-.05*v;return [cos(a)*r,-.09,sin(a)*r]},()=>C);
+      patch(60,4,(u,v)=>{const a=-u*PI,r=.61;return [cos(a)*r,-.09-.3*v,sin(a)*r]},()=>dim(A,.5));
+    },green(b){stems(b,[0,-.55,0]);domeLeaves(-.05,.86)},twigs:domeTwigs(-.02,.84)},
+  basket:{hull:[.47,.43,.12,.12],top:-.27,mid:.12,size:1.24,bow:loops(.72,0,-.42,.62),
+    outer(){ // плетёные стенки, ободок и ручка
+      look(.12,1);
+      patch(176,46,(u,v)=>{const a=u*PI,h=.72*v,[k,o]=weave(a,v,9),f=.026*o*k+.012*k;return [cos(a)*(.5+.43*h+f),-1+h,sin(a)*(.5+.12*h+f)]},
+        (u,v)=>{const [k,o]=weave(u*PI,v,9);return dim(mix(A,B,clamp(.2+.5*k+.32*o*k)),.62+.42*k)});
+      patch(60,4,(u,v)=>{const a=u*PI,r=.5*v;return [cos(a)*r,-1,sin(a)*r]},()=>dim(A,.7));
+      const straw=t=>dim(mix(A,B,.25+.75*t),.7+.4*t);
+      rod(v=>[.84*cos(v*2*PI),-.27,.61*sin(v*2*PI)],[0,1,0],.05,30,straw,10,200);
+      rod(v=>[.5*cos(v*2*PI),-.99,.5*sin(v*2*PI)],[0,1,0],.035,24,straw,8,120);
+      rod(v=>[-.84*cos(v*PI),-.3+1.62*pow(sin(v*PI),.8),0],[0,0,1],.046,16,straw,10,150);
+    },green(b){stems(b,[0,-.6,0]);domeLeaves(-.14,.9,.68,.5)},twigs(kind,grow){for(let i=0;i<14;i++){const x=(i/13-.5)*1.3;grow([x,.62-.4*x*x+.1*rnd(),-.3-.1*rnd()],[x*.6,1,-.35])}}},
+  heart:{hull:FREE,top:9,mid:-.2,size:1.04,bow:loops(.62,0,-.86,.3),
+    outer(){ // коробка-сердце стоит лицом к зрителю
+      look(.35,1);
+      patch(150,5,(u,v)=>{const [x,y]=outline(u*PI);return [x,y,-.34+.46*v]},(u,v)=>mix(mix(A,B,.55+.3*v),C,smooth(.86,.95,v)));
+      patch(150,14,(u,v)=>{const [x,y]=outline(u*PI),k=1-v;return [x*k,(y+.12)*k-.12,-.34]},(u,v)=>mix(mix(A,B,.5),C,bump(v-.12,.02)));
+    },inner(){look(.1,1);patch(150,3,(u,v)=>{const [x,y]=outline(u*PI),k=1-.06*v;return [x*k,(y+.12)*k-.12,.12-.05*v]},()=>C);
+      patch(110,8,(u,v)=>{const [x,y]=outline(u*PI),k=.95*v;return [x*k,(y+.12)*k-.12,.05]},()=>dim(A,.6))},
+    green(){for(let i=0;i<30;i++){const [x,y]=outline(i/15*PI+.1),k=.8+.08*rnd();blade([x*.5,y*.5,.12],[x*k,y*k,.3],.07,.25,.2*(i%5)/5,.25)}},
+    twigs(kind,grow){for(let i=0;i<18;i++){const x=(rnd()-.5)*1.5,y=-.7+1.2*rnd();if(inHeart(x,y,.74))grow([x,y,.44],[0,.2,1])}}},
+  vase:{hull:[.27,0,0,0],top:.02,mid:.14,size:1.1,bow:loops(.6,0,-.16,.27),belt:[.285,-.2,.1],
+    outer(){look(.85,.4);lathe(VASE,96,34,(u,v)=>mix(mix(A,B,.86+.1*sin(v*9)),C,max(smooth(.955,.97,v),bump(v-.09,.015),bump(v-.62,.012))));
+      patch(60,4,(u,v)=>{const a=u*PI,r=.3*v;return [cos(a)*r,-1.3,sin(a)*r]},()=>dim(A,.8))},
+    inner(){look(.3,1);patch(96,6,(u,v)=>{const a=-u*PI,r=.37-.11*smooth(0,.6,v);return [cos(a)*r,.04-.2*v,sin(a)*r]},(u,v)=>dim(mix(C,A,smooth(0,.3,v)),1-.5*v))},
+    green(b){stems(b,[0,-.5,0]);
+      for(let i=0;i<24;i++){const a=i*2.39996,q=.45+.5*rnd(),y=.95-.75*q+.25*rnd();blade([cos(a)*.04,-.25,sin(a)*.04],[cos(a)*q,y,sin(a)*q*.85],.075+.03*rnd(),.25,.2*(i%5)/5,.05)}},
+    twigs:domeTwigs(.5,.8,.7,.85)},
+  cascade:{hull:FREE,top:9,mid:-.05,size:1.12,
+    outer(){look(.4,1);rod(v=>[0,.4-1.25*v,-.22-.16*v],[1,0,0],.085,0,(t,v)=>mix(mix(A,B,.35+.6*t),C,pow(.5+.5*sin(v*50+t*4),4)*.5),14,40)},
+    green(){ // зелёная подложка каплей и листья по краю
+      for(let i=0;i<54;i++){
+        const v=i/53,y=1.12-2.45*v,s=i%2?1:-1,w=(.86*pow(sin(PI*(.12+.86*pow(1-v,.75))),.8)+.06)*(.8+.3*rnd()),back=i%3===0;
+        blade([s*w*.2,y+.25,back?-.12:-.02],[s*w,y-.12+.3*(v<.25),back?-.3:.06+.1*rnd()],.085+.03*rnd(),back?.05:.25,.2*(i%5)/5,.1);
+      }
+      for(let i=0;i<16;i++){const a=i*2.39996;blade([0,.5,-.1],[cos(a)*.62,.75+.5*sin(a),-.42],.12,.1,.1,.1)}
+      for(let i=0;i<14;i++){const s=i%2?1:-1,y=.5-1.35*i/13;blade([0,y+.2,-.06],[s*(.12+.2*rnd()),y-.4,-.1],.11,.12,.1,.1)}
+      blade([0,-1,.02],[.05,-1.62,.02],.07,.3,.2,.1);blade([0,-.9,.02],[-.14,-1.45,.05],.07,.3,.2,.1);
+    },
+    twigs(kind,grow){
+      for(let i=0;i<13;i++){const v=i/12,s=i%2?1:-1,y=1-2.1*v,w=.8*pow(sin(PI*(.16+.8*pow(1-v,.75))),.8)+.08;grow([s*w,y,.08],[s*.8,.5-1.5*v,.25])}
+      for(const [x,y] of [[0,1.42],[-.4,1.32],[.4,1.32],[.12,-1.5],[-.1,-1.3]])grow([x,y,0],[x,y>0?1:-1,.1]);
+    }},
+  sheaf:{hull:FREE,top:9,mid:0,size:1.12,bow:loops(.85,0,-.42,.17),belt:[.165,-.5,.16],
+    outer(){},green(b){ // стебли сходятся у ленты и снова расходятся
+      const leg=(p,i)=>{const g=i*2.39996,r=.09*sqrt((i%9+1)/9),k=[cos(g)*r,-.42,sin(g)*r],f=g+2.3,R=.12+.3*((i*5%9)/9);
+        look(.14,.3);stalk(p,k,.021);tube(k,[cos(f)*R,-1.32-.12*rnd(),sin(f)*R],.021,v=>mix(B,C,.7*smooth(.93,.97,v)+.35*(i%3)/3),6,5)};
+      b.heads.forEach((h,i)=>leg(h.c.map((v,j)=>v-h.d[j]*.1),i));for(let i=0;i<16;i++)leg([cos(i)*.3,.3,sin(i)*.3],i+40);
+      domeLeaves(.15,.9);for(let i=0;i<9;i++){const a=i*.7;blade([cos(a)*.08,-.35,sin(a)*.08],[cos(a)*.6,.1+.15*rnd(),sin(a)*.6],.06,.3,.1,.1)}
+    },twigs:domeTwigs(.25,.95,.95,1)},
+  hoop:{hull:FREE,top:9,mid:-.3,size:.96,bow:loops(.8,0,-1.3,.34),
+    outer(){look(1,1);const gold=(t,v)=>dim(mix(A,B,t),.9+.2*sin(v*40));
+      rod(v=>[sin(v*2*PI),-cos(v*2*PI),.05],[0,0,1],.026,0,gold,8,150);rod(v=>[.93*sin(v*2*PI),-.05-.93*cos(v*2*PI),-.07],[0,0,1],.02,0,gold,8,150)},
+    green(b){
+      for(const h of b.heads)if(h.kind==='calla'){look(.14,.3);stalk([h.c[0]*.25,-.98,h.c[2]*.4],h.c.map((v,i)=>v-h.d[i]*.24),.02)}
+      for(let i=0;i<34;i++){const s=(i%2?1:-1)*(.1+1.5*(i/34)),r=1+.16*((i%5)/2-1),f=s-.42*Math.sign(s);
+        blade([sin(f)*.99,-cos(f)*.99,0],[sin(s)*r,-cos(s)*r,.06*((i%3)-1)],.06,.25,.2*(i%5)/5,.05)}
+      for(let i=0;i<14;i++){const a=i/14*2*PI;blade([0,-.95,0],[cos(a)*.42,-.95+sin(a)*.3,i%2?.12:-.14],.085,.2,.1,.1)}
+    },twigs(kind,grow){for(let i=0;i<20;i++){const s=(i%2?1:-1)*(.25+1.45*i/19),r=1+.13*(i%3-1);grow([sin(s)*r,-cos(s)*r,.12*(i%4<2?1:-1)],[cos(s)*Math.sign(s),sin(s)*Math.sign(s),.2])}}},
+  tree:{hull:FREE,top:9,mid:0,size:1.13,bow:loops(.72,0,-.1,.12),
+    outer(){look(.5,.45);lathe([[.3,-1.5],[.31,-1.46],[.4,-1.02],[.41,-.99]],80,16,(u,v)=>mix(A,B,.6+.35*v));
+      lathe([[.41,-1],[.46,-.985],[.465,-.84],[.43,-.825]],80,8,(u,v)=>mix(mix(A,B,.95),C,smooth(.62,.7,v)));
+      patch(50,3,(u,v)=>{const a=u*PI,r=.3*v;return [cos(a)*r,-1.5,sin(a)*r]},()=>dim(A,.7))},
+    inner(){look(.15,1);for(const s of [0,1,2])rod(v=>[.035*cos(v*9+s*2.09),-.95+1.3*v,.035*sin(v*9+s*2.09)],[0,0,1],.036,0,(t,v)=>dim(mix(A,B,.3+.6*t),.85+.2*sin(v*60)),8,50)},
+    green(){
+      look(.05,.1);ball([0,.62,0],.47,dim(A,.8),24,16);
+      for(let i=0;i<60;i++){const a=i*2.39996,q=.41*sqrt((i+.5)/60);ball([cos(a)*q,-.84+.05*(1-q*2)+.02*rnd(),sin(a)*q],.055+.02*rnd(),mix(B,C,rnd()*.7),6,4,.7)} // мох
+      for(let i=0;i<56;i++){const y=1-2*(i+.5)/56,q=sqrt(1-y*y),a=i*2.39996+1,d=[cos(a)*q,y,sin(a)*q];
+        blade(d.map((v,j)=>v*.36+(j===1?.62:0)),d.map((v,j)=>v*(.74+.08*rnd())+(j===1?.62+.08*rnd():0)),.075,.25,.2*(i%5)/5,.1)}
+    },twigs(kind,grow){for(let i=0;i<26;i++){const y=1-1.9*(i+.5)/26,q=sqrt(max(0,1-y*y)),a=i*2.39996+2.2;grow([cos(a)*q*.72,.62+y*.72,sin(a)*q*.72],[cos(a)*q,y,sin(a)*q])}}},
+};
+
 /* ---------- расстановка ---------- */
+// Место цветка: x, y, z и, если нужно, куда он смотрит
 // Кулёк: задние ряды выше, передние ниже
 const SLOTS=[
   [-.42,1.06,-.66],[.02,1.1,-.7],[.44,1.04,-.66],[-.64,1.1,-.46],[.66,1.12,-.46],
   [0,1.43,-.36],[-.43,1.27,-.28],[.43,1.27,-.28],[-.83,1.0,-.06],[.82,1.05,-.06],
   [-.22,.93,.08],[.22,.86,.03],[-.6,.7,.26],[.62,.62,.26],[0,.55,.33],[-.37,.31,.46],[.36,.2,.46],[0,.08,.56]];
-// то же для крупных цветов: одиннадцать больших и восемь мелких между ними
-const BIG=[[-.42,1.08,-.62],[.42,1.06,-.62],[0,1.42,-.34],[-.55,1.2,-.26],[.55,1.2,-.26],[-.78,.86,.02],[.78,.88,.02],[0,.96,.04],[-.42,.56,.32],[.42,.52,.34],[0,.2,.52]];
-const SMALL=[[-.26,1.3,-.12],[.27,1.31,-.12],[-.38,.93,.14],[.38,.9,.14],[0,.6,.34],[-.24,.1,.56],[.25,.08,.56],[-.7,.52,.28],[.7,.52,.28]];
-// Круглая шапка: кольца цветов на полусфере
-function dome(rows,R,Ry,y0){
-  const out=[];rows.forEach(([n,a],j)=>{for(let k=0;k<n;k++){const f=2*PI*(k+.5*(j%2))/n+.3;out.push([sin(f)*sin(a)*R,y0+cos(a)*Ry,cos(f)*sin(a)*R])}});return out;
+// Круглая шапка: кольца цветов на полусфере, каждый смотрит от середины
+function dome(rows,R,Ry,y0,Rz=R){
+  const out=[];rows.forEach(([n,a],j)=>{for(let k=0;k<n;k++){const f=2*PI*(k+.5*(j%2))/n+.3,x=sin(f)*sin(a),z=cos(f)*sin(a),r=hypot(x,z)||1,o=min(1,r*R/.7);out.push([x*R,y0+cos(a)*Ry,z*Rz,[x/r*o,1.12-.62*o,z/r*o]])}});return out;
 }
+const fan=(spots,from)=>spots.map(([x,y,z])=>[x,y,z,[x-from[0],y-from[1],z-from[2]]]); // цветы веером из одной точки
+const clear=spots=>spots.filter(([x,,z])=>!(abs(z)<.17&&abs(x)>.52)); // место для ручки корзины
+const hearts=[];for(let j=0;j<8;j++)for(let i=-4;i<=4;i++){const x=(i+(j%2?.5:0))*.31,y=-.86+j*.245;if(inHeart(x,y,.8))hearts.push([x,y,.27,[x*.25,y*.12+.1,1]])}
+const falls=[[0,1.12,.02],[-.42,.98,.08],[.42,.98,.08],[-.66,.6,.12],[.66,.6,.12],[0,.68,.4],[-.32,.3,.4],[.34,.26,.4],[0,-.1,.4],[-.22,-.42,.3],[.2,-.62,.24],[-.04,-.94,.18],[.06,-1.24,.1],
+  [-.36,.95,-.34],[.36,.95,-.34],[0,.62,-.5],[-.6,.5,-.3],[.6,.5,-.3]].map(([x,y,z])=>[x,y,z,z<-.2?[x*.7,.45,-.9]:[x*.8,y>.9?.75:y<0?.05:.25,.9]]);
+const arc=(s,r,z,out=.3)=>{const g=Math.sign(s);return [sin(s)*r,-cos(s)*r,z,[cos(s)*g+sin(s)*out,sin(s)*g-cos(s)*out,.18*Math.sign(z)]]};
+const globe=n=>{const out=[];for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,q=sqrt(1-y*y),a=i*2.39996;if(y>-.9)out.push([cos(a)*q*.53,.62+y*.53,sin(a)*q*.53,[cos(a)*q,y,sin(a)*q]])}return out};
 const paint=s=>s.split(' ').map(h=>hex('#'+h));
 const C_={ // краски цветов: край, лепесток, глубина, теплота
-  redRose:'e23c42 98081c 26010a 52040f',whiteRose:'ffffff f3e6dc a8705c e8b49a',pinkRose:'ffe9ee f79ab8 a83a62 f2b7a8',peachRose:'fff0e0 ffc39a c9693f f3a37c',
+  redRose:'e23c42 98081c 26010a 52040f',whiteRose:'ffffff f3e6dc a8705c e8b49a',pinkRose:'ffe9ee f79ab8 a83a62 f2b7a8',peachRose:'fff0e0 ffc39a c9693f f3a37c',deepRose:'b81226 6a0614 2a0208 5a0812',wineRose:'c8507a 7a1238 26030f 4c0a20',
   pinkTulip:'ffdbe2 f4688f cb2459 f6e3b0',whiteTulip:'ffffff fdf5ea e2d0ac b7cb82',redTulip:'ffb08a e0262b 8f0a1c f0c860',yellowTulip:'fff6b8 ffcf2e e8931a d8dc70',violetTulip:'ecd2ff a35bd6 5b2391 e0dcb0',
   pinkMum:'ffe3ec f788ad cf3f74 cf3f74',whiteMum:'ffffff fbf0dc efc23c efc23c',
   pinkPeony:'ffeef3 f9a3bf c8456f ffc9c0',creamPeony:'ffffff fff3e6 eebf9f ffe6b4',hotPeony:'ffb3cb dd3a76 7d0f3a f0708c',
@@ -415,87 +540,60 @@ const C_={ // краски цветов: край, лепесток, глуби�
   redPoppy:'ff8a5c e8291c 26060a 1c1220',whitePoppy:'ffffff f4ecf2 8a6a9c 1d1730',
   orangeGerb:'ffd08a ff7a1e c23a0a 3a120a',pinkGerb:'ffd3e2 f4508c a3164e 3a0f1c',yellowGerb:'fff3a8 ffc81e d98208 4a230a',redGerb:'ff9a86 e01f2c 7d0818 2c0a10',creamGerb:'ffffff ffeccd e0b070 5a2c12',
 };
-const many=(kinds,spots,k)=>spots.map((p,i)=>[...kinds[i%kinds.length].split(' '),...p,k||1]);
+const many=(kinds,spots,k=1)=>spots.map(([x,y,z,d],i)=>[...kinds[i%kinds.length].split(' '),[x,y,z],typeof k==='function'?k(i):k,d]);
 const GREENS='1f3d1c 5d8a40 8dbd5c',SAGE='2c4438 6f9382 a9c7b2',DARK='14301d 3a6b3c 6aa052';
-// Букеты. blooms: вид, краска, место, размер. paper — внешний и внутренний лист: тень, свет, кайма, узор
+// Букеты. blooms: вид, краска, место, размер, куда смотрит. paper — внешняя и внутренняя часть: тень, свет, кайма, узор
 const BOUQUETS=[
   {name:'Тот самый букет',wrap:'cone',paper:['7a573a f0d2a8 fff0da c79a6a','a08468 fff0da ffffff ffffff'],ribbon:'ffafbb a63a57',green:GREENS,
-    blooms:['rose whiteRose','tulip pinkTulip','rose redRose','mum pinkMum','mum whiteMum','tulip whiteTulip','rose redRose','mum pinkMum','tulip pinkTulip','rose redRose','mum whiteMum','tulip pinkTulip','rose whiteRose','tulip whiteTulip','rose redRose','mum pinkMum','tulip pinkTulip','rose whiteRose'].map((s,i)=>[...s.split(' '),...SLOTS[i],1]),
+    blooms:many(['rose whiteRose','tulip pinkTulip','rose redRose','mum pinkMum','mum whiteMum','tulip whiteTulip','rose redRose','mum pinkMum','tulip pinkTulip','rose redRose','mum whiteMum','tulip pinkTulip','rose whiteRose','tulip whiteTulip','rose redRose','mum pinkMum','tulip pinkTulip','rose whiteRose'],SLOTS),
     sprigs:[['gyp','fff6e4 f7b9c8 cfd79c 5d8a40',1]]},
-  {name:'Подсолнухи',wrap:'cone',paper:['35597c a9cdea ffffff ffffff','6f8fae eaf5ff ffffff ffffff'],pattern:3,ribbon:'fff3c4 c98a1c',green:DARK,
-    blooms:[...many(['sunflower sun'],BIG,.9),...many(['daisy daisy'],SMALL.map(([x,y,z])=>[x,y,z+.12]),.82)],
-    sprigs:[['wheat','ffe9a8 dba548 8a8a3c 8a8a3c',1]]},
+  {name:'Корзина подсолнухов',wrap:'basket',paper:['6b4524 e2b377 e2b377 e2b377'],ribbon:'a9d0ff 3563b0',green:DARK,
+    blooms:[...many(['sunflower sun'],clear(dome([[1,0],[6,.74],[9,1.28]],.8,.62,-.12,.58)),.84),...many(['daisy daisy'],clear(dome([[5,.36],[8,1.02]],.88,.7,-.1,.64)),.66)],
+    sprigs:[['wheat','ffe9a8 dba548 8a8a3c 8a8a3c',.9]]},
   {name:'Облако пионов',wrap:'posy',paper:['c98a98 ffdfe4 ffffff ffffff','d8a0a8 fff4f2 ffffff ffffff'],ribbon:'ffffff cf8d9d',green:GREENS,
-    blooms:many(['peony creamPeony','peony hotPeony','peony pinkPeony'],dome([[1,0],[5,.66],[10,1.2]],.78,.82,.12),1),
+    blooms:many(['peony creamPeony','peony hotPeony','peony pinkPeony'],dome([[1,0],[5,.66],[10,1.2]],.78,.78,.29)),
     sprigs:[['gyp','ffffff ffd9e2 e6efc4 5d8a40',.35]]},
-  {name:'Голубые гортензии',wrap:'box',paper:['7f9ede cfdfff f7dfa4 9db9f5','a9bfee ffffff f7dfa4 ffffff'],pattern:1,ribbon:'ffffff 8ea6d6',green:SAGE,
+  {name:'Коробка гортензий',wrap:'box',paper:['7f9ede cfdfff f7dfa4 9db9f5','a9bfee ffffff f7dfa4 ffffff'],pattern:1,ribbon:'ffffff 8ea6d6',green:SAGE,
     blooms:many(['hydrangea blueHydra','rose whiteRose','hydrangea lilacHydra','hydrangea blueHydra','rose whiteRose','hydrangea whiteHydra'],dome([[1,0],[6,.68],[10,1.22]],.7,.78,-.06),.98),
     sprigs:[['euc','b9d3c4 6f9382 4f6f5c 3b5446',.7]]},
-  {name:'Алые розы',wrap:'posy',paper:['120d10 4a3a40 e8b964 e8b964','241a1e 6a545a e8b964 e8b964'],ribbon:'ff7a80 8c0a1e',green:DARK,
-    blooms:many(['rose redRose'],dome([[1,0],[6,.52],[12,.98],[13,1.36]],.86,.82,.12),.96),
-    sprigs:[['berry','ff8a7a c4101c 5a7a3a 5a7a3a',.6]]},
-  {name:'Тюльпаны',wrap:'cone',paper:['b7a7cf f8f2ff c9a4ee d9c2f4','cbbfe0 ffffff ffffff ffffff'],pattern:2,ribbon:'fff0a8 d9961e',green:GREENS,
-    blooms:many(['tulip yellowTulip','tulip violetTulip','tulip redTulip','tulip whiteTulip','tulip pinkTulip'],[...SLOTS,[-.2,.32,.5],[.18,1.2,-.14],[-.2,1.2,-.14]],1.04),
-    sprigs:[]},
-  {name:'Белые лилии',wrap:'cone',paper:['4c6b58 c4dccb ffffff ffffff','7d9a88 f0faf2 ffffff ffffff'],ribbon:'ffffff 9db8a8',green:SAGE,
-    blooms:[...many(['lily whiteLily','lily pinkLily','lily whiteLily'],BIG,1.16),...many(['rose peachRose'],SMALL.slice(0,7).map(([x,y,z])=>[x,y-.05,z-.1]),.55)],
-    sprigs:[['euc','c6dccf 7fa391 4f6f5c 3b5446',.6]]},
-  {name:'Полевые цветы',wrap:'posy',paper:['8a6a48 e9cfa4 fff4dc b98d5c','a98a66 fff2d8 ffffff ffffff'],pattern:4,ribbon:'8fc0ff 2d5aa8',green:GREENS,
-    blooms:many(['poppy redPoppy','daisy daisy','daisy daisy','poppy redPoppy','daisy daisy','hydrangea blueHydra','daisy daisy'],dome([[1,0],[6,.5],[11,.92],[12,1.3]],.84,.82,.12),.9).map(b=>b[0]==='hydrangea'?[...b.slice(0,5),.62]:b),
+  {name:'Сердце из алых роз',wrap:'heart',paper:['3a0510 a01230 f0c878 f0c878','2a0610 5a1024 f0c878 f0c878'],ribbon:'ffe2b0 c08a3c',green:DARK,
+    blooms:many(['rose redRose','rose deepRose','rose redRose','rose redRose','rose deepRose'],hearts,.6),sprigs:[['gyp','fff6e4 ffd0d6 f3e6c0 5d8a40',.3]]},
+  {name:'Тюльпаны в вазе',wrap:'vase',paper:['8fa6cf ffffff 3f66b4 5b82cf','8fa6cf f4f8ff 3f66b4 ffffff'],pattern:5,ribbon:'fff0a8 d9961e',green:GREENS,
+    blooms:many(['tulip yellowTulip','tulip violetTulip','tulip redTulip','tulip whiteTulip','tulip pinkTulip'],fan(dome([[1,0],[6,.52],[11,1.02]],.92,.72,.6,.82),[0,-.55,0]),.98),sprigs:[]},
+  {name:'Каскад лилий',wrap:'cascade',paper:['b9c9c0 ffffff e9efe8 ffffff'],ribbon:'ffffff 9db8a8',green:SAGE,
+    blooms:[...many(['lily whiteLily','lily pinkLily','lily whiteLily'],falls,i=>i<9||i>12?1.02:[.86,.74,.62,.5][i-9]),...many(['rose peachRose'],[[-.2,.98,.32,[-.2,.6,.8]],[.24,.95,.34,[.2,.6,.8]],[-.6,.18,.24,[-.6,.2,.8]],[.62,.12,.24,[.6,.2,.8]],[.26,-.28,.34,[.4,0,.9]],[-.3,-.74,.2,[-.4,0,.9]]],.55)],
+    sprigs:[['euc','c6dccf 7fa391 4f6f5c 3b5446',1]]},
+  {name:'Сноп полевых цветов',wrap:'sheaf',paper:['8a6a48 e9cfa4 fff4dc b98d5c'],ribbon:'fff1d6 c9955a',green:GREENS,
+    blooms:many(['poppy redPoppy','daisy daisy','daisy daisy','poppy redPoppy','daisy daisy','hydrangea blueHydra','daisy daisy'],dome([[1,0],[6,.5],[11,.92],[12,1.3]],.84,.82,.14),.9).map(b=>b[0]==='hydrangea'?[b[0],b[1],b[2],.6,b[4]]:b),
     sprigs:[['lav','c9a8ff 7a52c8 5a3a9c 5d8a40',.9],['wheat','ffe9a8 dba548 8a8a3c 8a8a3c',.5]]},
-  {name:'Каллы',wrap:'cone',paper:['2a0f22 6d3355 e6c3d2 e6c3d2','4a2540 a86f8f f6dfe8 f6dfe8'],ribbon:'fff6ee b59aa6',green:DARK,
-    blooms:many(['calla whiteCalla','calla wineCalla','calla whiteCalla','calla peachCalla'],[...SLOTS,[-.2,.34,.5],[.2,1.2,-.14],[-.2,1.2,-.14]],1.02),
+  {name:'Каллы в золотом кольце',wrap:'hoop',paper:['8a5a1c ffe39a ffe39a ffe39a'],ribbon:'ffeaf0 b06a88',green:DARK,
+    blooms:[...many(['calla whiteCalla','calla wineCalla','calla whiteCalla','calla peachCalla'],[.34,-.34,.62,-.62,.9,-.9,1.18,-1.18,1.46,-1.46,-1.76].map((s,i)=>arc(s,1+(i%4<2?.1:-.08),i%3===2?-.13:.13)),i=>.92-.03*i),
+      ...many(['rose whiteRose','rose wineRose','rose wineRose'],[[0,-.96,.24,[0,.15,1]],[-.5,-.86,.12,[-.5,.15,.85]],[.5,-.86,.12,[.5,.15,.85]],[0,-.95,-.24,[0,.15,-1]],[-.48,-.86,-.14,[-.5,.1,-.85]],[.48,-.86,-.14,[.5,.1,-.85]]],i=>i%3?.72:.82)],
     sprigs:[['berry','ffd9e4 d8407a 5a7a3a 5a7a3a',.6]]},
-  {name:'Яркие герберы',wrap:'box',paper:['e07a4a ffcfa6 fff3e4 ff9a5c','f0a27a fff0e2 fff3e4 ffffff'],pattern:2,ribbon:'fff6c8 e0982a',green:DARK,
-    blooms:many(['gerbera orangeGerb','gerbera pinkGerb','gerbera yellowGerb','gerbera creamGerb','gerbera redGerb','gerbera pinkGerb','gerbera yellowGerb'],dome([[1,0],[6,.6],[11,1.1],[9,1.5]],.76,.78,-.04),1.02),
+  {name:'Деревце из гербер',wrap:'tree',paper:['b8502c ff9c6a fff0d8 ffe2c0','4a2f1c a87848 a87848 a87848'],pattern:2,ribbon:'fff6c8 e0982a',green:DARK,
+    blooms:many(['gerbera orangeGerb','gerbera pinkGerb','gerbera yellowGerb','gerbera creamGerb','gerbera redGerb'],globe(30),.88),
     sprigs:[['gyp','ffffff ffe7c0 dfe8a8 5d8a40',.5]]},
 ];
-// Положение бутона: три оси цветка и его середина
-function stand(kind,x,y,z,size,wrap){
+// Положение бутона: три оси цветка и его середина. Без указания — как в кульке
+function stand(kind,[x,y,z],size,way){
   const o=KINDS[kind],back=z<-.4?-1:1,k=o.k*size;
-  let d;
-  if(wrap==='cone')d=o.aim==='up'?[x*.38,1,z*.5+.08]:o.aim==='tilt'?[x*.45,.72,.7*back]:back<0?[x*.7,.75,-.55]:[x*.45,.42,.92];
-  else{const r=hypot(x,z)||1,out=min(1,r/.7);d=[x/r*out,o.aim==='up'?2.4:1.12-.62*out,z/r*out]}
-  d=norm(d);
-  const f=norm([-d[2]*d[0],-d[2]*d[1],1-d[2]*d[2]]),s=cross(d,f),a=o.aim==='up'?(rnd()-.5)*.5:rnd()*2*PI,c=cos(a)*k,n=sin(a)*k; // f — вперёд, к зрителю
+  const d=norm(way||(o.aim==='up'?[x*.38,1,z*.5+.08]:o.aim==='tilt'?[x*.45,.72,.7*back]:back<0?[x*.7,.75,-.55]:[x*.45,.42,.92]));
+  const ref=abs(d[2])>.93?[0,1,0]:[0,0,z<-.1&&way&&d[2]<.1?-1:1],t=dot(d,ref),f=norm(ref.map((v,i)=>v-d[i]*t)),s=cross(d,f); // f — вперёд, к зрителю
+  const a=o.aim==='up'?(rnd()-.5)*.5:rnd()*2*PI,c=cos(a)*k,n=sin(a)*k;
   return {kind,c:[x,y,z],d,basis:new Float32Array([...[0,1,2].map(i=>s[i]*c+f[i]*n),...d.map(v=>v*k),...[0,1,2].map(i=>f[i]*c-s[i]*n)])};
 }
 const flat=s=>new Float32Array([...paint(s),[0,0,0],[0,0,0]].slice(0,4).flat());
 BOUQUETS.forEach((b,i)=>{
   seed=31+i*77;b.shape=WRAPS[b.wrap];b.leaf=flat(b.green);b.sheets=b.paper.map(flat);b.tape=flat(b.ribbon);
-  b.heads=b.blooms.map(([kind,color,x,y,z,k],j)=>({...stand(kind,x,y,z,k,b.wrap),paint:flat(C_[color]),born:1+min(1.7,.09*j),word:(j*3+(j>>2))%4}));
-  b.petals=[...new Set(b.blooms.map(v=>v[1]))].map(c=>paint(C_[c]));
+  b.heads=b.blooms.map(([kind,color,c,k,way],j)=>({...stand(kind,c,k,way),paint:flat(C_[color]),born:1+min(1.7,.09*j),word:(j*3+(j>>2))%4}));
 });
 // Зелень букета: стебли, листья и веточки. Возвращает куски с красками
 function foliage(b,fine){
   const key=fine?'leafFine':'leafLow';if(b[key])return b[key];
-  const cone=b.wrap==='cone',out=[],rim=b.wrap==='box'?-.05:.2;
-  seed=500+BOUQUETS.indexOf(b);Q=fine?1.1:.5;
+  const out=[];seed=500+BOUQUETS.indexOf(b);Q=fine?1.1:.5;
   const near=p=>{let s=1;for(const h of b.heads){const d=hypot(p[0]-h.c[0],p[1]-h.c[1],p[2]-h.c[2]);s*=1-.2*(1-smooth(.16,.4,d))}return max(.62,s)};
-  out.push({...piece(()=>{
-    look(.14,.3);
-    for(const h of b.heads){mat.late=clamp(h.born/3);tube(cone?KNOT:[0,rim-.5,0],h.c.map((v,i)=>v-h.d[i]*.12),.026,v=>mix(A,B,.1+.95*v),5,6)}
-    if(cone)for(let i=0;i<46;i++){
-      const low=i<7,g=i*2.39996,q=.35+.6*sqrt(rnd()),X=low?(i/6-.5)*.7:cos(g)*q*.92,Z=low?.2:sin(g)*q*.72-.06;
-      const y=low?.05+.4*abs(X)+.12*rnd():domeY(X,Z)-.1+.16*rnd(),fit=inside(X,y,Z,.6);
-      blade(KNOT,[X*fit,y,Z*fit],low?.034:.06+.035*rnd(),low?i%2*.35+.15:.2,.2*(i%5)/5);
-    }else for(let i=0;i<38;i++){
-      const a=i*2.39996,q=i<22?1:.55+.4*rnd(),R=(b.wrap==='box'?.86:.95)*q,y=i<22?rim+.02+.2*rnd():rim+.62*sqrt(max(0,1-q*q))+.3;
-      blade([cos(a)*.1,rim-.3,sin(a)*.1],[cos(a)*R,y,sin(a)*R],.075+.035*rnd(),.2,.2*(i%5)/5,.2);
-    }
-  }),paint:b.leaf,spray:false,born:.8});
-  for(const [kind,color,share] of b.sprigs)out.push({...piece(()=>{
-    look(.1,.25);const grow=(e,d)=>{if(rnd()<share){look(.1,.25,{late:.3*rnd()});SPRIGS[kind](e,norm(d))}};
-    if(cone){
-      const tall=kind==='gyp'?0:kind==='wheat'?-.2:-.06,front=kind==='gyp'; // крупные веточки только сзади
-      for(let i=0;i<15;i++){const x=(i/14-.5)*1.9+(rnd()-.5)*.08;if(kind==='gyp'||i%2===0)grow([x,1.66-.68*x*x+.13*rnd()+tall,-.44],[x*.5,1,-.1])}
-      for(let i=0;i<8;i++){const x=(i/7-.5)*1.5;if(kind==='gyp'||i%2)grow([x,1.24-.4*x*x+.1*rnd(),-.8+.12*x*x],[x*.5,1,-.4])}
-      for(const [x,y,z] of [[-.2,1.2,.02],[.22,1.17,.02],[-.62,1,.1],[.6,.95,.15],[-.42,.62,.42],[.33,.56,.42],[-.2,.72,.3],[.2,.35,.56],[-.2,.02,.6],[-.78,.8,.14],[.8,.82,.12]])if(front)grow([x,y,z],[x*.7,1,.5]);
-    }else for(let i=0;i<(kind==='gyp'?34:20);i++){
-      const n=kind==='gyp'?34:20,t=(i+.5)/n,a=i*2.39996+.7,q=sqrt(t),R=(b.wrap==='box'?.84:.98)*q,y=(b.wrap==='box'?-.02:.2)+.95*sqrt(max(0,1-q*q*.93));
-      grow([cos(a)*R,y,sin(a)*R],[cos(a)*q,1.1-.7*q,sin(a)*q]);
-    }
-  }),paint:flat(color),spray:kind!=='euc',born:2.2});
+  out.push({...piece(()=>b.shape.green(b)),paint:b.leaf,spray:false,born:.8});
+  for(const [kind,color,share] of b.sprigs)out.push({...piece(()=>b.shape.twigs(kind,(e,d)=>{if(rnd()<share){look(.1,.25,{late:.3*rnd()});SPRIGS[kind](e,norm(d))}})),paint:flat(color),spray:kind!=='euc',born:2.2});
   out.forEach(o=>{ // листья в глубине букета темнее
     const seen=new Set();for(let i=o.first;i<o.first+o.count;i++)seen.add(store.i[i]);
     for(const k of seen){const s=near([F32[k*6],F32[k*6+1],F32[k*6+2]]);for(let q=0;q<4;q++)U8[k*SIZE_V+16+q]*=s}
