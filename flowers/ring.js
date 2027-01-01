@@ -9,27 +9,13 @@ const N=BOUQUETS.length,HEART=N; // номер N — сердце
 // Номер материала = номер строки. С пятой строки — цветы: у соседних цветов разные языки.
 const LEAF=0,RIBBON=1,PAPER=2,SPRAY=3,BLOOM=4;
 const LOVE=['mən səni sevirəm ♥','seni seviyorum ♥','я тебя люблю ♥','i love you ♥'];
-// Наши слова: по две фразы в цветах каждого букета, рядом с признаниями на двух языках, и одна на бумаге
-const OURS=[
-  ['быдляшка моя ♥','Аян ♥','5 августа ♥ наш день ♥ '],
-  ['Аяшка ♥','солнце моё ♥','первый новый год вместе ♥ '],
-  ['моя быдляшка ♥','5 августа ♥','Аян ♥ Аяшка ♥ быдляшка ♥ '],
-  ['Аян ♥','первый новый год ♥','5 августа ♥ навсегда ♥ '],
-  ['любимое быдло ♥','Аяшка ♥','Аян ♥ люблю тебя ♥ '],
-  ['быдляшка ♥','5 августа ♥','первый новый год вместе ♥ '],
-  ['Аяшка ♥','с новым годом ♥','Аян ♥ Аяшка ♥ быдляшка ♥ '],
-  ['моё любимое быдло ♥','Аян ♥','5 августа ♥ наш день ♥ '],
-  ['5 августа ♥','быдляшка моя ♥','Аян ♥ навсегда ♥ '],
-  ['Аяшка ♥','первый новый год ♥','с 5 августа и навсегда ♥ '],
-];
-// страница слов на каждый букет и ещё одна на коробку; строка страницы = материал
-const WORDS=OURS.map(([a,b,paper],i)=>[i%2?'Аяшка ':'люблю ',i%2?'Аян ♥ ':'навсегда ♥',paper,'*',LOVE[i%4],a,LOVE[(i+2)%4],b]);
-WORDS.push(['люблю ','Аян ♥ ','с новым годом ♥ Аяшка ♥ ','*','первый новый год вместе ♥ ','','','']);
-const EDGES='/\\|-_=()<>^v~LJTYr7',FALL='люблю♥'; // знаки для контуров; надпись на летящих лепестках
-const glyphs=[...FALL,...new Set([...WORDS.flat().join(''),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
+// везде только признание на четырёх языках: листья, ленты, бумага, мелкие цветочки и четыре вида цветов
+const WORDS=[LOVE[3],LOVE[2],LOVE.join(' ')+' ','*',...LOVE];
+const EDGES='/\\|-_=()<>^v~LJTYr7',FALL='я тебя люблю ♥'; // знаки для контуров; надпись на летящих лепестках
+const glyphs=[...FALL,...new Set([...WORDS.join(''),...EDGES,'♥'])],codeOf=new Map(glyphs.map((c,i)=>[c,i]));
 // строка = материал, в клетке номер буквы и длина фразы
-const ROWS=WORDS.length*8,phrases=new Uint8Array(64*ROWS*4);
-WORDS.flat().forEach((w,j)=>[...w].forEach((c,i,a)=>phrases.set([codeOf.get(c),a.length,0,255],(j*64+i)*4)));
+const ROWS=WORDS.length,phrases=new Uint8Array(64*ROWS*4);
+WORDS.forEach((w,j)=>[...w].forEach((c,i,a)=>phrases.set([codeOf.get(c),a.length,0,255],(j*64+i)*4)));
 const SX=3,SY=5; // проб сцены на одну букву
 function drawAtlas(){
   // 16×16 ячеек по 64 пикселя, сама буква занимает 36×60
@@ -240,7 +226,7 @@ function setup(){
   atlas=atlas||drawAtlas();
   const f=v=>v.toFixed(4),four=(a,i)=>'vec4('+[0,1,2,3].map(k=>f(a[i+k]||0)).join()+')';
   // буква и два её цвета: side=0 — сама буква, side=1 — фон под ней
-  ink=program(FLAT,`uniform sampler2D t0,t1,t2,t3;uniform vec2 grid;uniform float R,side,page;
+  ink=program(FLAT,`uniform sampler2D t0,t1,t2,t3;uniform vec2 grid;uniform float R,side;
     float deep(vec4 k){return k.r<.002?-1.2:(k.g*255.+k.b)/255.*4.-2.;}
     float Z(vec2 o){return deep(texture2D(t1,(gl_FragCoord.xy+o)/grid));}
     float lum(vec3 c){return dot(c,vec3(.3,.59,.11));}
@@ -270,8 +256,8 @@ function setup(){
         *(1.-.6*line)*clamp(1.+.85*(1.-round/max(lum(base),.02)),.62,1.45);
       warm=vec3(pow(k,.72),k,pow(k,.9));
       // буква из фразы этого цветка
-      float len=floor(texture2D(t3,vec2(.5,page*8.+id+.5)/vec2(64.,${ROWS}.)).g*255.+.5),x=mod(cell.x+(grid.y-1.-cell.y)*(mod(len,5.)<.5?3.:5.),len);
-      float gi=floor(texture2D(t3,vec2(x+.5,page*8.+id+.5)/vec2(64.,${ROWS}.)).r*255.+.5);
+      float len=floor(texture2D(t3,vec2(.5,id+.5)/vec2(64.,${ROWS}.)).g*255.+.5),x=mod(cell.x+(grid.y-1.-cell.y)*(mod(len,5.)<.5?3.:5.),len);
+      float gi=floor(texture2D(t3,vec2(x+.5,id+.5)/vec2(64.,${ROWS}.)).r*255.+.5);
       vec3 fg=show(tint(base),1.6),bg=fg*(gi==${codeOf.get(' ')}.?.78:.64);
       // если внутри клетки проходит край, ставим знак по форме этого края
       vec3 c[15];float s[15];float lo=9.,hi=-1.;
@@ -438,7 +424,7 @@ function pose(b,fine,g,out,rowUnit,colUnit,T,yaw,pitch,air){
     gl.uniform3fv(u.pal,b.tape);gl.uniform1f(u.born,2.6);if(belt)draw(belt,RIBBON);
     if(!tie)return;const [k,x,y,z]=s.bow;tapeFit.fill(0);tapeFit[0]=tapeFit[4]=tapeFit[8]=k;gl.uniformMatrix3fv(u.basis,false,tapeFit);gl.uniform3f(u.at,x,y,z);draw(tie,RIBBON);
   });
-  toLetters(g,out,colUnit,BOUQUETS.indexOf(b));
+  toLetters(g,out,colUnit);
 }
 // сцена готова к рисованию: поворот, размер, окно
 function stand3(s,g,rowUnit,colUnit,T,yaw,pitch,air){
@@ -448,12 +434,12 @@ function stand3(s,g,rowUnit,colUnit,T,yaw,pitch,air){
   gl.uniform2f(u.view,2/(g.cols*colUnit),2/(g.rows*rowUnit));gl.uniform1f(u.T,T);gl.uniform1f(u.air,air);
   attrs(scene,storeV.b,SIZE_V,[['p',3,0],['n',4,12,B],['w',4,16,U],['m',4,20,U]]);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,storeI.b);
 }
-// снимок сцены → буквы; page — страница слов
-function toLetters(g,out,colUnit,page){
+// снимок сцены → буквы
+function toLetters(g,out,colUnit){
   gl.disable(gl.DEPTH_TEST);
   const R=max(1.6,.085/colUnit);
   run(nearest,g.deep,[g.info.t]);run(average,g.mean,[g.color.t]);
-  run(ink,out.fg,[g.color.t,g.deep.t,g.mean.t,wordTex],{R,page,side:0});run(ink,out.bg,[g.color.t,g.deep.t,g.mean.t,wordTex],{R,page,side:1});
+  run(ink,out.fg,[g.color.t,g.deep.t,g.mean.t,wordTex],{R,side:0});run(ink,out.bg,[g.color.t,g.deep.t,g.mean.t,wordTex],{R,side:1});
   if(out.glow){run(bright,out.glow,[out.fg.t,out.bg.t]);run(smear,out.haze,[out.glow.t],{step:[R*.27,0]});run(smear,out.glow,[out.haze.t],{step:[0,R*.27]})}
   gl.activeTexture(gl.TEXTURE0);
 }
@@ -472,7 +458,7 @@ function poseBox(time){
       gl.drawElements(gl.TRIANGLES,q.m.count,gl.UNSIGNED_INT,q.m.first*4);
     }
   });
-  toLetters(yard,gift,col,N);gift.drawn=true;
+  toLetters(yard,gift,col);gift.drawn=true;
 }
 const dropYard=()=>{if(yard){Object.values(yard).forEach(drop);drop(gift.fg);drop(gift.bg);yard=null;gift.drawn=false}};
 function unwrap(){ // открыть коробку
