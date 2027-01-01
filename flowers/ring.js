@@ -509,7 +509,9 @@ function resize(){
   const u=min(W/8,H/8.7),room=(H-20-1.8*u*(1+behind))/2,A=min((W/2-.84*u)/sqrt(beside),room*3.1),B=min(room,A*.87);
   const y=H/2-.9*u*(1-behind),gap=2*B-1.8*u*(1+behind);
   L={u,A,B,x:W/2,y,hs:min((A*sqrt(beside)-.62*u-2)/1.17,gap/2.3,W/3),fu:min(W/2.5,H/4),big:min(W/2.6,H/2.9)};
-  L.hy=y-.9*u*(1-behind)+.13*L.hs;string();
+  // в круглой раскладке передний ряд поднят: букеты чуть прикрывают низ сердца
+  const lift=.64*u*smooth(.8,1,B/(A*.87));L.B-=lift;
+  L.hy=y-.9*u*(1-behind)+.13*L.hs+lift;string();
   // подробная сетка: в полный рост буква занимает целое число пикселей экрана
   const px=L.fu*D,ch=max(5,round(px*VH/250)),cw=max(3,round(ch*.62)),fall=max(5,round(px*2.4/165),Math.ceil(cv.width/620));
   L.fall=[max(3,round(fall*.62)),fall];
